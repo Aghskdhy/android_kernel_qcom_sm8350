@@ -185,6 +185,9 @@
 
 		qcom,sde-secure-sid-mask = <0x4400801>;
 
+		/* the backlight registers as a cooling device */
+		#cooling-cells = <2>;
+
 		interconnects = <&mmss_noc MASTER_MDP0 &mc_virt SLAVE_EBI1>,
 			<&mmss_noc MASTER_MDP1 &mc_virt SLAVE_EBI1>,
 			<&gem_noc MASTER_APPSS_PROC

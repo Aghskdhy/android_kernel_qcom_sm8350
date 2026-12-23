@@ -528,6 +528,14 @@
 	};
 
 	clocks {
+		/* Parent of every RPMh clock: clk-rpmh divides it (bi_tcxo = /2). */
+		xo_board: xo-board {
+			compatible = "fixed-clock";
+			#clock-cells = <0>;
+			clock-frequency = <38400000>;
+			clock-output-names = "xo_board";
+		};
+
 		sleep_clk: sleep-clk {
 			compatible = "fixed-clock";
 			clock-frequency = <32000>;
@@ -677,6 +685,11 @@
 			compatible = "qcom,bcm-voter";
 			qcom,tcs-wait = <QCOM_ICC_TAG_AMC>;
 		};
+
+		sde_rsc_rpmh {
+			compatible = "qcom,sde-rsc-rpmh";
+			cell-index = <0>;
+		};
 	};
 
 	cmd_db: qcom,cmd-db@c3f000c {
@@ -742,8 +755,9 @@
 
 	videocc: clock-controller@ab00000 {
 		compatible = "qcom,sdmmagpie-videocc", "syscon";
-		reg = <0xab00000 0x10000>;
-		reg-names = "cc_base";
+		reg = <0xab00000 0x10000>,
+			<0x786018 0x4>;
+		reg-names = "cc_base", "efuse";
 		vdd_cx-supply = <&VDD_CX_LEVEL>;
 		clocks = <&rpmhcc RPMH_CXO_CLK>, <&sleep_clk>;
 		clock-names = "bi_tcxo", "sleep_clk";
@@ -1054,9 +1068,9 @@
 
 	qmp_aop: qcom,qmp-aop@c300000 {
 		compatible = "qcom,qmp-mbox";
-		reg = <0xc300000 0x1000>, <0x17c0000C 0x4>;
-		reg-names = "msgram", "irq-reg-base";
-		qcom,irq-mask = <0x1>;
+		mboxes = <&apss_shared 0>;
+		reg = <0xc300000 0x1000>;
+		reg-names = "msgram";
 		interrupts = <GIC_SPI 389 IRQ_TYPE_EDGE_RISING>;
 
 		label = "aop";
@@ -1069,11 +1083,6 @@
 	tcsr_mutex_block: syscon@1f40000 {
 		compatible = "syscon";
 		reg = <0x1f40000 0x20000>;
-	};
-
-	apcs: syscon@17c0000c {
-		compatible = "syscon";
-		reg = <0x17c0000c 0x4>;
 	};
 
 	tcsr_mutex: hwlock {
@@ -1320,7 +1329,7 @@
 		compatible = "qcom,smp2p";
 		qcom,smem = <435>, <428>;
 		interrupts = <GIC_SPI 451 IRQ_TYPE_EDGE_RISING>;
-		qcom,ipc = <&apcs 0 14>;
+		mboxes = <&apss_shared 14>;
 		qcom,local-pid = <0>;
 		qcom,remote-pid = <1>;
 
@@ -1358,7 +1367,7 @@
 		compatible = "qcom,smp2p";
 		qcom,smem = <443>, <429>;
 		interrupts = <GIC_SPI 172 IRQ_TYPE_EDGE_RISING>;
-		qcom,ipc = <&apcs 0 26>;
+		mboxes = <&apss_shared 26>;
 		qcom,local-pid = <0>;
 		qcom,remote-pid = <2>;
 
@@ -1400,7 +1409,7 @@
 		compatible = "qcom,smp2p";
 		qcom,smem = <94>, <432>;
 		interrupts = <GIC_SPI 576 IRQ_TYPE_EDGE_RISING>;
-		qcom,ipc = <&apcs 0 6>;
+		mboxes = <&apss_shared 6>;
 		qcom,local-pid = <0>;
 		qcom,remote-pid = <5>;
 
