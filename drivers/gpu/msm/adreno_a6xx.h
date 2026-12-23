@@ -153,6 +153,7 @@ struct a6xx_cp_smmu_info {
 	uint64_t  ttbr0;
 	uint32_t  asid;
 	uint32_t  context_idr;
+	uint32_t  context_bank;
 };
 
 #define A6XX_CP_SMMU_INFO_MAGIC_REF     0x241350D5UL
