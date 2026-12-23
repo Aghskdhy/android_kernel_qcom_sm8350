@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config MSM_VIDC_SDMMAGPIE
+	tristate "Qualcomm video codec driver for SDMMAGPIE"
+	depends on ARCH_SDMMAGPIE && VIDEO_V4L2 && !MSM_VIDC_V4L2
+	select VIDEOBUF2_CORE
+	select VIDEOBUF2_V4L2
+	help
+	  V4L2 driver of the Venus video encoder and decoder of SDMMAGPIE
+	  (Snapdragon 730/732). The driver in techpack/video does not support
+	  this generation of the hardware.
