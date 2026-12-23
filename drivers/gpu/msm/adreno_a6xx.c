@@ -1136,11 +1136,13 @@ void a6xx_dump_cp_state(struct adreno_device *adreno_dev,
 		adreno_dev->cur_rb ? adreno_dev->cur_rb->id : -1,
 		adreno_dev->next_rb ? adreno_dev->next_rb->id : -1,
 		iommu->user_context.cb_num);
+	dev_err(device->dev, "CP hw ttbr0 %llx\n",
+		kgsl_mmu_get_current_ttbr0(&device->mmu));
 
 	print_hex_dump(KERN_ERR, "kgsl CP sqe ", DUMP_PREFIX_OFFSET, 32, 4,
 		sqe, sizeof(sqe), false);
 
-	if (!rb || rptr >= KGSL_RB_DWORDS)
+	if (!rb || rptr > rb->_wptr)
 		return;
 
 	/* Commands around the read pointer, the CP fetches ahead */
@@ -1148,7 +1150,7 @@ void a6xx_dump_cp_state(struct adreno_device *adreno_dev,
 	dev_err(device->dev, "CP rb %d from %4.4x\n", rb->id, i);
 	print_hex_dump(KERN_ERR, "kgsl CP rb ", DUMP_PREFIX_OFFSET, 32, 4,
 		rb->buffer_desc->hostptr + i * 4,
-		min_t(int, 128, KGSL_RB_DWORDS - i) * 4, false);
+		min_t(int, 128, rb->_wptr - i) * 4, false);
 }
 
 /*
