@@ -1422,6 +1422,11 @@ static int dsi_panel_parse_dyn_clk_caps(struct dsi_panel *panel)
 	return 0;
 }
 
+/* Stay at the native refresh rate of the panel, to tell mode switch problems */
+static bool no_dfps;
+module_param(no_dfps, bool, 0444);
+MODULE_PARM_DESC(no_dfps, "Do not offer the dynamic refresh rates of the panel");
+
 static int dsi_panel_parse_dfps_caps(struct dsi_panel *panel)
 {
 	int rc = 0;
@@ -1435,7 +1440,7 @@ static int dsi_panel_parse_dfps_caps(struct dsi_panel *panel)
 	supported = utils->read_bool(utils->data,
 			"qcom,mdss-dsi-pan-enable-dynamic-fps");
 
-	if (!supported) {
+	if (!supported || no_dfps) {
 		DSI_DEBUG("[%s] DFPS is not supported\n", name);
 		dfps_caps->dfps_support = false;
 		return rc;
