@@ -306,6 +306,8 @@
 		qcom,use-64-bit-dma-mask;
 		qcom,arm-smmu;
 		qcom,smmu-fast-map;
+		/* no 11ad, the firmware is loaded once all the banks are there */
+		qcom,max_num_smmu_cb = <3>;
 		qcom,bandwidth-vote-for-ipa;
 		qcom,ipa-endp-delay-wa;
 		qcom,interconnect,num-cases = <5>;
