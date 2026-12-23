@@ -5,6 +5,7 @@
 #include <linux/io.h>
 #include <linux/errno.h>
 #include <linux/delay.h>
+#include <linux/of.h>
 #include <linux/mutex.h>
 #include <linux/slab.h>
 #include <linux/types.h>
@@ -1915,6 +1916,16 @@ int __qcom_scm_dcvs_update_ca_v2(struct device *dev, int level, s64 total_time,
 	return ret ? : desc.res[0];
 }
 
+/*
+ * The SDMMAGPIE vendor kernel programs ICE keys with the older calls, which take
+ * the same arguments minus the crypto engine.  Existing user data was written
+ * that way, so use exactly those calls there.
+ */
+static bool scm_ice_use_legacy_calls(void)
+{
+	return of_machine_is_compatible("qcom,sdmmagpie");
+}
+
 int __qcom_scm_config_set_ice_key(struct device *dev, uint32_t index,
 				  phys_addr_t paddr, size_t size,
 				  uint32_t cipher, unsigned int data_unit,
@@ -1935,6 +1946,13 @@ int __qcom_scm_config_set_ice_key(struct device *dev, uint32_t index,
 	desc.arginfo = QCOM_SCM_ARGS(6, QCOM_SCM_VAL, QCOM_SCM_RW, QCOM_SCM_VAL,
 				     QCOM_SCM_VAL, QCOM_SCM_VAL, QCOM_SCM_VAL);
 
+	if (scm_ice_use_legacy_calls()) {
+		desc.cmd = QCOM_SCM_ES_CONFIG_SET_ICE_KEY_LEGACY;
+		desc.arginfo = QCOM_SCM_ARGS(5, QCOM_SCM_VAL, QCOM_SCM_RW,
+					     QCOM_SCM_VAL, QCOM_SCM_VAL,
+					     QCOM_SCM_VAL);
+	}
+
 	return qcom_scm_call_noretry(dev, &desc);
 }
 
@@ -1950,6 +1968,11 @@ int __qcom_scm_clear_ice_key(struct device *dev, uint32_t index,
 	desc.args[0] = index;
 	desc.args[1] = food;
 	desc.arginfo = QCOM_SCM_ARGS(2);
+
+	if (scm_ice_use_legacy_calls()) {
+		desc.cmd = QCOM_SCM_ES_INVALIDATE_ICE_KEY_LEGACY;
+		desc.arginfo = QCOM_SCM_ARGS(1);
+	}
 
 	return qcom_scm_call_noretry(dev, &desc);
 }
