@@ -231,6 +231,15 @@ config QCOM_SM6150_LLCC
 	  LLCC slices.
 	  If unsure, say n.
 
+config QCOM_SDMMAGPIE_LLCC
+	tristate "Qualcomm Technologies, Inc. SDMMAGPIE LLCC driver"
+	depends on QCOM_LLCC
+	help
+	  Say yes here to enable the LLCC driver for SDMMAGPIE. This provides
+	  data required to configure LLCC so that clients can start using the
+	  LLCC slices.
+	  If unsure, say n.
+
 config QCOM_SDM845_LLCC
 	tristate "Qualcomm Technologies, Inc. SDM845 LLCC driver"
 	depends on QCOM_LLCC

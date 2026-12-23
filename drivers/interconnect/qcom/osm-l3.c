@@ -320,6 +320,7 @@ static const struct of_device_id osm_l3_of_match[] = {
 	{ .compatible = "qcom,sdm845-osm-l3", .data = &sdm845_icc_osm_l3 },
 	{ .compatible = "qcom,sm8150-osm-l3", .data = &sm8150_icc_osm_l3 },
 	{ .compatible = "qcom,sm6150-osm-l3", .data = &sm6150_icc_osm_l3 },
+	{ .compatible = "qcom,sdmmagpie-osm-l3", .data = &sm6150_icc_osm_l3 },
 	{ .compatible = "qcom,scshrike-osm-l3", .data = &scshrike_icc_osm_l3 },
 	{ }
 };
