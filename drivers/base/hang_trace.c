@@ -39,12 +39,13 @@
 #include <asm/pgtable.h>
 #include <asm/sections.h>
 
-#define HT_MAGIC	0x48545203
+#define HT_MAGIC	0x48545204
 #define NAME_LEN	48
 #define NR_SLOTS	32
 #define NR_SKIP		32
 #define NR_ACCESS	4
 #define REPORT_LEN	3072
+#define NR_REPORT	12
 
 #define TICK_NS		NSEC_PER_SEC
 #define CPU_HUNG_NS	(4 * NSEC_PER_SEC)
@@ -54,11 +55,12 @@ struct ht_persist {
 	u32 magic;
 	u32 boots;
 	u32 nskip;
-	u32 done;
+	u32 nreport;
 	char culprit[NAME_LEN];
 	char initcall[NAME_LEN];
 	char skip[NR_SKIP][NAME_LEN];
 	char report[REPORT_LEN];
+	char old_report[NR_REPORT][REPORT_LEN];
 };
 
 struct ht_slot {
@@ -93,6 +95,7 @@ static DEFINE_RAW_SPINLOCK(report_lock);
 static DEFINE_PER_CPU(struct hrtimer, ht_timer);
 static struct ht_persist *pers;
 static char report[REPORT_LEN];
+static char old_text[REPORT_LEN] __initdata;
 static char prev_culprit[NAME_LEN];
 static initcall_t cur_initcall;
 static u32 probe_seq;
@@ -185,6 +188,15 @@ int hang_trace_probe_begin(struct device *dev, struct device_driver *drv)
 	return i;
 }
 
+/* The report was a false alarm */
+static void ht_forget(void)
+{
+	if (!pers)
+		return;
+	pers->culprit[0] = 0;
+	pers->report[0] = 0;
+}
+
 void hang_trace_probe_end(int slot)
 {
 	unsigned long flags;
@@ -198,8 +210,7 @@ void hang_trace_probe_end(int slot)
 
 	/* It was only slow */
 	if (READ_ONCE(shown_slot) == slot && READ_ONCE(shown_cpu) < 0) {
-		if (pers)
-			pers->culprit[0] = 0;
+		ht_forget();
 		shown_slot = -1;
 		simplefb_release();
 	}
@@ -303,12 +314,29 @@ static size_t ht_print_cpu(size_t len, int cpu, u64 now)
 	return len;
 }
 
+/*
+ * Copy a report to the kernel log, for the console in ramoops. The CPU that
+ * hangs may own the console, printk_deferred() does not wait for it.
+ */
+static void ht_log(const char *text)
+{
+	size_t n;
+
+	while (*text) {
+		n = strcspn(text, "\n");
+		printk_deferred(KERN_EMERG "HT| %.*s\n", (int)n, text);
+		text += n;
+		if (*text)
+			text++;
+	}
+}
+
 static void ht_report(int cpu, int slot, u64 now)
 {
 	size_t len = 0;
 	int i;
 
-	P("=== SURYA DIAG 2: HANG === please take a photo of this\n");
+	P("=== SURYA DIAG 3: HANG === please take a photo of this\n");
 	P("boot %u, time %llu ms, initcall %ps%s\n",
 	  pers ? pers->boots : 0, div_u64(now, NSEC_PER_MSEC), cur_initcall,
 	  system_state >= SYSTEM_RUNNING ? " (all done)" : "");
@@ -348,6 +376,7 @@ static void ht_report(int cpu, int slot, u64 now)
 		wmb();
 	}
 	simplefb_show(report);
+	ht_log(report);
 }
 
 /* The innermost probe on the CPU, or the innermost running one */
@@ -408,8 +437,7 @@ static void ht_check(int self, u64 now)
 			/* back again */
 			shown_cpu = -1;
 			shown_slot = -1;
-			if (pers)
-				pers->culprit[0] = 0;
+			ht_forget();
 			simplefb_release();
 		}
 		slot = ht_find_slot(-1, now, PROBE_SLOW_NS);
@@ -516,7 +544,9 @@ static int __init ht_init(void)
 	if (!p)
 		return 0;
 
-	if (p->magic != HT_MAGIC || p->nskip > NR_SKIP) {
+	BUILD_BUG_ON(sizeof(*p) > SZ_64K);
+	if (p->magic != HT_MAGIC || p->nskip > NR_SKIP ||
+	    p->nreport > NR_REPORT) {
 		pr_emerg("no record of an earlier boot\n");
 		memset(p, 0, sizeof(*p));
 		p->magic = HT_MAGIC;
@@ -531,11 +561,6 @@ static int __init ht_init(void)
 	if (p->culprit[0]) {
 		strlcpy(prev_culprit, p->culprit, NAME_LEN);
 		pr_emerg("last boot hung in %s\n", prev_culprit);
-		/* A second chance to take the photo */
-		memcpy(report, p->report, REPORT_LEN);
-		simplefb_show(report);
-		mdelay(10000);
-		simplefb_release();
 		if (p->nskip < NR_SKIP)
 			strlcpy(p->skip[p->nskip++], prev_culprit, NAME_LEN);
 		p->culprit[0] = 0;
@@ -545,6 +570,27 @@ static int __init ht_init(void)
 	}
 	for (i = 0; i < p->nskip; i++)
 		pr_emerg("will skip %s\n", p->skip[i]);
+
+	if (p->report[0]) {
+		memcpy(report, p->report, REPORT_LEN);
+		if (p->nreport < NR_REPORT)
+			memcpy(p->old_report[p->nreport++], report, REPORT_LEN);
+		p->report[0] = 0;
+		/* A second chance to take the photo */
+		simplefb_show(report);
+	}
+	/* The log in ramoops only has the last boot, so repeat all of them */
+	for (i = 0; i < p->nreport; i++) {
+		p->old_report[i][REPORT_LEN - 1] = 0;
+		pr_emerg("report %u of %u from earlier boots\n", i + 1,
+			 p->nreport);
+		memcpy(old_text, p->old_report[i], REPORT_LEN);
+		ht_log(old_text);
+	}
+	if (report[0]) {
+		mdelay(10000);
+		simplefb_release();
+	}
 	pers = p;
 	return 0;
 }
