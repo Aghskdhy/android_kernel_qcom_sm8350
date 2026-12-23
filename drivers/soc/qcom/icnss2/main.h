@@ -125,6 +125,7 @@ enum icnss_driver_state {
 	ICNSS_DEL_SERVER,
 	ICNSS_COLD_BOOT_CAL,
 	ICNSS_QMI_DMS_CONNECTED,
+	ICNSS_MSA0_ASSIGNED,
 };
 
 struct ce_irq_list {
@@ -315,10 +316,25 @@ struct wlfw_fw_version_info {
 	char fw_build_timestamp[WLFW_MAX_TIMESTAMP_LEN + 1];
 };
 
+enum icnss_msa_perm {
+	ICNSS_MSA_PERM_HLOS_ALL,
+	ICNSS_MSA_PERM_WLAN_HW_RW,
+	ICNSS_MSA_PERM_MAX,
+};
+
+#define ICNSS_MAX_VMIDS		4
+
+struct icnss_msa_perm_list {
+	int vmids[ICNSS_MAX_VMIDS];
+	int perms[ICNSS_MAX_VMIDS];
+	int nelems;
+};
+
 struct icnss_mem_region_info {
 	uint64_t reg_addr;
 	uint32_t size;
 	uint8_t secure_flag;
+	enum icnss_msa_perm perm;
 };
 
 struct icnss_msi_user {
