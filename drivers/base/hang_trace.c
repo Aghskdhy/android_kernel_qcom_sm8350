@@ -7,15 +7,18 @@
  * Record what every CPU does, and let the other CPUs notice the missing timer
  * tick and print the record on the framebuffer.
  *
- * The record is also kept in memory that survives a warm reset. The next boot
+ * The record is also kept in memory that survives a reset. The next boot
  * leaves out the probe that hung, so the boot gets one step further with
- * every reset. A power off clears the list. For debugging only.
+ * every reset. The memory is without refresh during the reset and some of the
+ * bits flip, so there are several copies and every bit is what most of the
+ * copies say. A power off clears the list. For debugging only.
  */
 #define pr_fmt(fmt) "hang_trace: " fmt
 
 #include <linux/atomic.h>
 #include <linux/cpuhotplug.h>
 #include <linux/cpumask.h>
+#include <linux/ctype.h>
 #include <linux/delay.h>
 #include <linux/device.h>
 #include <linux/hang_trace.h>
@@ -39,28 +42,36 @@
 #include <asm/pgtable.h>
 #include <asm/sections.h>
 
-#define HT_MAGIC	0x48545204
+#define HT_MAGIC	0x48545205
 #define NAME_LEN	48
 #define NR_SLOTS	32
-#define NR_SKIP		32
+#define NR_SKIP		16
 #define NR_ACCESS	4
 #define REPORT_LEN	3072
-#define NR_REPORT	12
+#define NR_REPORT	4
+#define STATE_COPIES	15
+#define REPORT_COPIES	3
 
 #define TICK_NS		NSEC_PER_SEC
 #define CPU_HUNG_NS	(4 * NSEC_PER_SEC)
 #define PROBE_SLOW_NS	(20 * NSEC_PER_SEC)
 
-struct ht_persist {
+struct ht_state {
 	u32 magic;
 	u32 boots;
-	u32 nskip;
+	/* reports so far, and the boot that made the last one */
 	u32 nreport;
+	u32 report_boot;
+	u32 nskip;
 	char culprit[NAME_LEN];
 	char initcall[NAME_LEN];
 	char skip[NR_SKIP][NAME_LEN];
-	char report[REPORT_LEN];
-	char old_report[NR_REPORT][REPORT_LEN];
+};
+
+struct ht_persist {
+	struct ht_state state[STATE_COPIES];
+	/* the report number n is in the slot n % NR_REPORT */
+	char report[REPORT_COPIES][NR_REPORT][REPORT_LEN];
 };
 
 struct ht_slot {
@@ -94,6 +105,10 @@ static DEFINE_RAW_SPINLOCK(slot_lock);
 static DEFINE_RAW_SPINLOCK(report_lock);
 static DEFINE_PER_CPU(struct hrtimer, ht_timer);
 static struct ht_persist *pers;
+/* The copy in RAM, use ht_save() after a change */
+static struct ht_state st;
+/* The number of the report of this boot */
+static u32 cur_report;
 static char report[REPORT_LEN];
 static char old_text[REPORT_LEN] __initdata;
 static char prev_culprit[NAME_LEN];
@@ -130,6 +145,8 @@ static __always_inline void ht_done(void)
 {
 	struct ht_cpu *c = &cpus[raw_smp_processor_id()];
 
+	/* the CPU can go on before the data of a read is there, wait for it */
+	dsb(sy);
 	c->acc[c->idx % NR_ACCESS].done = 1;
 }
 
@@ -161,14 +178,25 @@ void notrace noinline hang_trace_smc_end(void)
 	ht_done();
 }
 
+static void ht_save(const void *field, size_t size)
+{
+	size_t off = field - (const void *)&st;
+	int i;
+
+	for (i = 0; pers && i < STATE_COPIES; i++)
+		memcpy((void *)&pers->state[i] + off, field, size);
+	/* push it out of the write buffer before the reset */
+	wmb();
+}
+
 int hang_trace_probe_begin(struct device *dev, struct device_driver *drv)
 {
 	const char *name = dev_name(dev);
 	unsigned long flags;
 	u32 i;
 
-	for (i = 0; pers && i < pers->nskip; i++) {
-		if (strncmp(pers->skip[i], name, NAME_LEN - 1))
+	for (i = 0; i < st.nskip; i++) {
+		if (strncmp(st.skip[i], name, NAME_LEN - 1))
 			continue;
 		pr_emerg("skip %s, it hung before\n", name);
 		return -ENODEV;
@@ -191,10 +219,10 @@ int hang_trace_probe_begin(struct device *dev, struct device_driver *drv)
 /* The report was a false alarm */
 static void ht_forget(void)
 {
-	if (!pers)
-		return;
-	pers->culprit[0] = 0;
-	pers->report[0] = 0;
+	st.culprit[0] = 0;
+	st.nreport = cur_report;
+	st.report_boot = 0;
+	ht_save(&st, offsetof(struct ht_state, initcall));
 }
 
 void hang_trace_probe_end(int slot)
@@ -219,8 +247,10 @@ void hang_trace_probe_end(int slot)
 void hang_trace_initcall(initcall_t fn)
 {
 	cur_initcall = fn;
-	if (pers)
-		snprintf(pers->initcall, NAME_LEN, "%ps", fn);
+	if (pers) {
+		snprintf(st.initcall, NAME_LEN, "%ps", fn);
+		ht_save(st.initcall, NAME_LEN);
+	}
 }
 
 /* Without locks, unlike find_vm_area() */
@@ -336,9 +366,9 @@ static void ht_report(int cpu, int slot, u64 now)
 	size_t len = 0;
 	int i;
 
-	P("=== SURYA DIAG 3: HANG === please take a photo of this\n");
+	P("=== SURYA DIAG 4: HANG === please take a photo of this\n");
 	P("boot %u, time %llu ms, initcall %ps%s\n",
-	  pers ? pers->boots : 0, div_u64(now, NSEC_PER_MSEC), cur_initcall,
+	  st.boots, div_u64(now, NSEC_PER_MSEC), cur_initcall,
 	  system_state >= SYSTEM_RUNNING ? " (all done)" : "");
 	P("culprit: %s (%s)\n", slot >= 0 ? slots[slot].dev : "no probe",
 	  slot >= 0 ? slots[slot].drv : "-");
@@ -364,16 +394,19 @@ static void ht_report(int cpu, int slot, u64 now)
 	}
 
 	P("\nskipped in this boot:");
-	for (i = 0; pers && i < pers->nskip; i++)
-		P(" %s", pers->skip[i]);
+	for (i = 0; i < st.nskip; i++)
+		P(" %s", st.skip[i]);
 	P("\n=== END, the phone resets by itself, let it ===\n");
 
 	if (pers) {
-		memcpy(pers->report, report, REPORT_LEN);
+		for (i = 0; i < REPORT_COPIES; i++)
+			memcpy(pers->report[i][cur_report % NR_REPORT],
+			       report, REPORT_LEN);
 		if (slot >= 0)
-			memcpy(pers->culprit, slots[slot].dev, NAME_LEN);
-		/* push it out of the write buffer before the reset */
-		wmb();
+			memcpy(st.culprit, slots[slot].dev, NAME_LEN);
+		st.nreport = cur_report + 1;
+		st.report_boot = st.boots;
+		ht_save(&st, offsetof(struct ht_state, initcall));
 	}
 	simplefb_show(report);
 	ht_log(report);
@@ -457,11 +490,11 @@ static void ht_check(int self, u64 now)
 		return;
 	next_status = now + 10 * NSEC_PER_SEC;
 	pr_emerg("boot %u alive, initcall %ps%s, %u skipped\n",
-		 pers ? pers->boots : 0, cur_initcall,
+		 st.boots, cur_initcall,
 		 system_state >= SYSTEM_RUNNING ? " (all done)" : "",
-		 pers ? pers->nskip : 0);
-	for (i = 0; pers && i < pers->nskip; i++)
-		pr_emerg("  skipped: %s\n", pers->skip[i]);
+		 st.nskip);
+	for (i = 0; i < st.nskip; i++)
+		pr_emerg("  skipped: %s\n", st.skip[i]);
 }
 
 /* True when there is a report on the screen, and keeps it there. */
@@ -535,63 +568,95 @@ static void __init *ht_map(phys_addr_t base, size_t size)
 	return virt;
 }
 
+/* Every bit is what most of the copies say */
+static void __init ht_vote(void *dst, const void *src, size_t stride,
+			   int copies, size_t size)
+{
+	size_t n;
+	int i, bit;
+
+	for (n = 0; n < size; n++) {
+		u8 ones[8] = { 0 }, val = 0;
+
+		for (i = 0; i < copies; i++) {
+			u8 b = *((const u8 *)src + i * stride + n);
+
+			for (bit = 0; bit < 8; bit++)
+				ones[bit] += (b >> bit) & 1;
+		}
+		for (bit = 0; bit < 8; bit++)
+			if (ones[bit] > copies / 2)
+				val |= BIT(bit);
+		((u8 *)dst)[n] = val;
+	}
+}
+
+static void __init ht_clean(char *text, size_t size)
+{
+	text[size - 1] = 0;
+	for (; *text; text++)
+		if (!isascii(*text) || (!isprint(*text) && *text != '\n'))
+			*text = '?';
+}
+
 static int __init ht_init(void)
 {
 	struct ht_persist *p;
+	bool fresh;
 	u32 i;
 
+	BUILD_BUG_ON(sizeof(*p) > SZ_64K);
 	p = ht_map(CONFIG_HANG_TRACE_BASE, sizeof(*p));
 	if (!p)
 		return 0;
 
-	BUILD_BUG_ON(sizeof(*p) > SZ_64K);
-	if (p->magic != HT_MAGIC || p->nskip > NR_SKIP ||
-	    p->nreport > NR_REPORT) {
+	ht_vote(&st, p->state, sizeof(st), STATE_COPIES, sizeof(st));
+	if (st.magic != HT_MAGIC || st.nskip > NR_SKIP) {
 		pr_emerg("no record of an earlier boot\n");
-		memset(p, 0, sizeof(*p));
-		p->magic = HT_MAGIC;
+		memset(&st, 0, sizeof(st));
+		st.magic = HT_MAGIC;
 	}
-	p->boots++;
-	p->culprit[NAME_LEN - 1] = 0;
-	p->initcall[NAME_LEN - 1] = 0;
-	p->report[REPORT_LEN - 1] = 0;
-	for (i = 0; i < p->nskip; i++)
-		p->skip[i][NAME_LEN - 1] = 0;
+	ht_clean(st.culprit, NAME_LEN);
+	ht_clean(st.initcall, NAME_LEN);
+	for (i = 0; i < st.nskip; i++)
+		ht_clean(st.skip[i], NAME_LEN);
+	fresh = st.boots && st.report_boot == st.boots;
+	st.boots++;
 
-	if (p->culprit[0]) {
-		strlcpy(prev_culprit, p->culprit, NAME_LEN);
+	if (st.culprit[0]) {
+		strlcpy(prev_culprit, st.culprit, NAME_LEN);
 		pr_emerg("last boot hung in %s\n", prev_culprit);
-		if (p->nskip < NR_SKIP)
-			strlcpy(p->skip[p->nskip++], prev_culprit, NAME_LEN);
-		p->culprit[0] = 0;
-	} else if (p->boots > 1) {
-		pr_emerg("last boot ended in initcall %s, no hang seen\n",
-			 p->initcall);
+		if (st.nskip < NR_SKIP)
+			strlcpy(st.skip[st.nskip++], prev_culprit, NAME_LEN);
+		st.culprit[0] = 0;
+	} else if (st.boots > 1) {
+		pr_emerg("last boot ended in initcall %s, %s\n", st.initcall,
+			 fresh ? "hung outside of a probe" : "no hang seen");
 	}
-	for (i = 0; i < p->nskip; i++)
-		pr_emerg("will skip %s\n", p->skip[i]);
+	for (i = 0; i < st.nskip; i++)
+		pr_emerg("will skip %s\n", st.skip[i]);
 
-	if (p->report[0]) {
-		memcpy(report, p->report, REPORT_LEN);
-		if (p->nreport < NR_REPORT)
-			memcpy(p->old_report[p->nreport++], report, REPORT_LEN);
-		p->report[0] = 0;
-		/* A second chance to take the photo */
-		simplefb_show(report);
-	}
-	/* The log in ramoops only has the last boot, so repeat all of them */
-	for (i = 0; i < p->nreport; i++) {
-		p->old_report[i][REPORT_LEN - 1] = 0;
+	cur_report = st.nreport;
+	pers = p;
+	ht_save(&st, sizeof(st));
+
+	/* The log in ramoops only has the last boot, so repeat the others */
+	i = st.nreport > NR_REPORT ? st.nreport - NR_REPORT : 0;
+	for (; i < st.nreport; i++) {
+		ht_vote(old_text, p->report[0][i % NR_REPORT],
+			sizeof(p->report[0]), REPORT_COPIES, REPORT_LEN);
+		ht_clean(old_text, REPORT_LEN);
 		pr_emerg("report %u of %u from earlier boots\n", i + 1,
-			 p->nreport);
-		memcpy(old_text, p->old_report[i], REPORT_LEN);
+			 st.nreport);
 		ht_log(old_text);
 	}
-	if (report[0]) {
+	if (fresh && old_text[0]) {
+		/* A second chance to take the photo */
+		memcpy(report, old_text, REPORT_LEN);
+		simplefb_show(report);
 		mdelay(10000);
 		simplefb_release();
 	}
-	pers = p;
 	return 0;
 }
 early_initcall(ht_init);
