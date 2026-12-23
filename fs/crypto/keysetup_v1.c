@@ -288,8 +288,34 @@ out:
 	return err;
 }
 
+/*
+ * Legacy QTI ICE: the master key itself encrypts the contents of every file.
+ * With "wrappedkey" it is an ephemeral key that only the TEE can unwrap, so it
+ * is handed to the hardware as is and must never reach a software cipher.
+ */
+static int setup_v1_file_key_legacy_ice(struct fscrypt_info *ci,
+					const u8 *raw_master_key)
+{
+	int err;
+
+	if (!fscrypt_using_inline_encryption(ci)) {
+		fscrypt_warn(ci->ci_inode,
+			     "ICE contents encryption needs inlinecrypt and a crypto engine");
+		return -EINVAL;
+	}
+
+	err = fscrypt_prepare_inline_crypt_key(&ci->ci_key, raw_master_key,
+					       ci->ci_mode->keysize, true, ci);
+	if (!err)
+		ci->ci_owns_key = true;
+	return err;
+}
+
 int fscrypt_setup_v1_file_key(struct fscrypt_info *ci, const u8 *raw_master_key)
 {
+	if (fscrypt_is_legacy_ice(ci))
+		return setup_v1_file_key_legacy_ice(ci, raw_master_key);
+
 	if (ci->ci_policy.v1.flags & FSCRYPT_POLICY_FLAG_DIRECT_KEY)
 		return setup_v1_file_key_direct(ci, raw_master_key);
 	else

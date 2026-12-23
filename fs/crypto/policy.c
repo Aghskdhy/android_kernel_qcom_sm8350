@@ -119,11 +119,25 @@ static bool supported_iv_ino_lblk_policy(const struct fscrypt_policy_v2 *policy,
 	return true;
 }
 
+/*
+ * The legacy ICE format puts the inode number in the IVs on f2fs only; ext4 used
+ * the sector number instead, which is not implemented here.
+ */
+static bool supported_legacy_ice_policy(const struct fscrypt_policy_v1 *policy,
+					const struct inode *inode)
+{
+	return IS_ENABLED(CONFIG_FS_ENCRYPTION_INLINE_CRYPT) &&
+		policy->contents_encryption_mode == FSCRYPT_MODE_PRIVATE &&
+		policy->filenames_encryption_mode == FSCRYPT_MODE_AES_256_CTS &&
+		!strcmp(inode->i_sb->s_type->name, "f2fs");
+}
+
 static bool fscrypt_supported_v1_policy(const struct fscrypt_policy_v1 *policy,
 					const struct inode *inode)
 {
 	if (!fscrypt_valid_enc_modes(policy->contents_encryption_mode,
-				     policy->filenames_encryption_mode)) {
+				     policy->filenames_encryption_mode) &&
+	    !supported_legacy_ice_policy(policy, inode)) {
 		fscrypt_warn(inode,
 			     "Unsupported encryption modes (contents %d, filenames %d)",
 			     policy->contents_encryption_mode,

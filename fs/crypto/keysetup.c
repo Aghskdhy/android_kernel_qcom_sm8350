@@ -47,6 +47,13 @@ struct fscrypt_mode fscrypt_modes[] = {
 		.ivsize = 32,
 		.blk_crypto_mode = BLK_ENCRYPTION_MODE_ADIANTUM,
 	},
+	[FSCRYPT_MODE_PRIVATE] = {
+		.friendly_name = "ice",
+		.cipher_str = "xts(aes)",
+		.keysize = 64,
+		.ivsize = 16,
+		.blk_crypto_mode = BLK_ENCRYPTION_MODE_AES_256_XTS,
+	},
 };
 
 static DEFINE_MUTEX(fscrypt_mode_key_setup_mutex);
@@ -55,7 +62,7 @@ static struct fscrypt_mode *
 select_encryption_mode(const union fscrypt_policy *policy,
 		       const struct inode *inode)
 {
-	BUILD_BUG_ON(ARRAY_SIZE(fscrypt_modes) != FSCRYPT_MODE_MAX + 1);
+	BUILD_BUG_ON(ARRAY_SIZE(fscrypt_modes) != FSCRYPT_MODE_PRIVATE + 1);
 
 	if (S_ISREG(inode->i_mode))
 		return &fscrypt_modes[fscrypt_policy_contents_mode(policy)];
@@ -422,7 +429,8 @@ static int setup_file_encryption_key(struct fscrypt_info *ci,
 		    ci->ci_policy.version != FSCRYPT_POLICY_V1)
 			return PTR_ERR(key);
 
-		err = fscrypt_select_encryption_impl(ci, false);
+		err = fscrypt_select_encryption_impl(ci,
+						     fscrypt_is_legacy_ice(ci));
 		if (err)
 			return err;
 
@@ -460,7 +468,8 @@ static int setup_file_encryption_key(struct fscrypt_info *ci,
 		goto out_release_key;
 	}
 
-	err = fscrypt_select_encryption_impl(ci, mk->mk_secret.is_hw_wrapped);
+	err = fscrypt_select_encryption_impl(ci, mk->mk_secret.is_hw_wrapped ||
+					     fscrypt_is_legacy_ice(ci));
 	if (err)
 		goto out_release_key;
 
@@ -497,6 +506,9 @@ static void put_crypt_info(struct fscrypt_info *ci)
 
 	if (ci->ci_direct_key)
 		fscrypt_put_direct_key(ci->ci_direct_key);
+	else if (ci->ci_owns_key && fscrypt_is_legacy_ice(ci))
+		/* the keyslot is shared with other files, don't evict it */
+		fscrypt_put_inline_crypt_key(&ci->ci_key);
 	else if (ci->ci_owns_key)
 		fscrypt_destroy_prepared_key(&ci->ci_key);
 

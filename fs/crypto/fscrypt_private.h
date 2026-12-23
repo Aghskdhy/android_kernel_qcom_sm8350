@@ -29,6 +29,7 @@
 
 /* Keep this in sync with include/uapi/linux/fscrypt.h */
 #define FSCRYPT_MODE_MAX	FSCRYPT_MODE_ADIANTUM
+/* FSCRYPT_MODE_PRIVATE has no per-mode keys, so it is not covered by the above */
 
 struct fscrypt_context_v1 {
 	u8 version; /* FSCRYPT_CONTEXT_V1 */
@@ -330,6 +331,18 @@ int fscrypt_hkdf_expand(const struct fscrypt_hkdf *hkdf, u8 context,
 
 void fscrypt_destroy_hkdf(struct fscrypt_hkdf *hkdf);
 
+/*
+ * Legacy QTI "ice" contents encryption (fileencryption=ice): all regular files
+ * under a policy use the master key itself.  That key is only meaningful to the
+ * inline crypto engine, so there is no software implementation.
+ */
+static inline bool fscrypt_is_legacy_ice(const struct fscrypt_info *ci)
+{
+	return fscrypt_policy_contents_mode(&ci->ci_policy) ==
+			FSCRYPT_MODE_PRIVATE &&
+		S_ISREG(ci->ci_inode->i_mode);
+}
+
 /* inline_crypt.c */
 #ifdef CONFIG_FS_ENCRYPTION_INLINE_CRYPT
 extern int fscrypt_select_encryption_impl(struct fscrypt_info *ci,
@@ -350,6 +363,8 @@ extern int fscrypt_prepare_inline_crypt_key(
 
 extern void fscrypt_destroy_inline_crypt_key(
 					struct fscrypt_prepared_key *prep_key);
+
+extern void fscrypt_put_inline_crypt_key(struct fscrypt_prepared_key *prep_key);
 
 extern int fscrypt_derive_raw_secret(struct super_block *sb,
 				     const u8 *wrapped_key,
@@ -404,6 +419,11 @@ fscrypt_prepare_inline_crypt_key(struct fscrypt_prepared_key *prep_key,
 
 static inline void
 fscrypt_destroy_inline_crypt_key(struct fscrypt_prepared_key *prep_key)
+{
+}
+
+static inline void
+fscrypt_put_inline_crypt_key(struct fscrypt_prepared_key *prep_key)
 {
 }
 
