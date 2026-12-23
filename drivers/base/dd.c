@@ -121,10 +121,28 @@ static void deferred_probe_work_func(struct work_struct *work)
 }
 static DECLARE_WORK(deferred_probe_work, deferred_probe_work_func);
 
+/*
+ * deferred_probe_initcall() waits until nothing is left to retry. A driver that
+ * binds a child device and then defers triggers its own retry, so that wait
+ * never ends and the boot stops there. Park such a device until the initcall
+ * is done waiting.
+ */
+#define DEFERRED_PROBE_MAX	100
+static LIST_HEAD(deferred_probe_parked_list);
+static bool deferred_probe_flushed;
+
 void driver_deferred_probe_add(struct device *dev)
 {
 	mutex_lock(&deferred_probe_mutex);
-	if (list_empty(&dev->p->deferred_probe)) {
+	if (!list_empty(&dev->p->deferred_probe)) {
+		/* already waiting for a retry */
+	} else if (!deferred_probe_flushed &&
+		   ++dev->p->deferred_count > DEFERRED_PROBE_MAX) {
+		dev_err(dev, "deferred %d times, parked until the initcalls are done\n",
+			DEFERRED_PROBE_MAX);
+		list_add_tail(&dev->p->deferred_probe,
+			      &deferred_probe_parked_list);
+	} else {
 		dev_dbg(dev, "Added to deferred list\n");
 		list_add_tail(&dev->p->deferred_probe, &deferred_probe_pending_list);
 	}
@@ -338,6 +356,12 @@ static int deferred_probe_initcall(void)
 	 */
 	driver_deferred_probe_trigger();
 	flush_work(&deferred_probe_work);
+
+	mutex_lock(&deferred_probe_mutex);
+	deferred_probe_flushed = true;
+	list_splice_tail_init(&deferred_probe_parked_list,
+			      &deferred_probe_pending_list);
+	mutex_unlock(&deferred_probe_mutex);
 
 	if (deferred_probe_timeout > 0) {
 		schedule_delayed_work(&deferred_probe_timeout_work,
