@@ -366,7 +366,7 @@ static void ht_report(int cpu, int slot, u64 now)
 	size_t len = 0;
 	int i;
 
-	P("=== SURYA DIAG 4: HANG === please take a photo of this\n");
+	P("=== SURYA DIAG 5: HANG === please take a photo of this\n");
 	P("boot %u, time %llu ms, initcall %ps%s\n",
 	  st.boots, div_u64(now, NSEC_PER_MSEC), cur_initcall,
 	  system_state >= SYSTEM_RUNNING ? " (all done)" : "");
@@ -599,6 +599,16 @@ static void __init ht_clean(char *text, size_t size)
 			*text = '?';
 }
 
+/* One lost bit turns a space into the end of the text, so put those back */
+static void __init ht_fill(char *text, size_t size)
+{
+	size_t i;
+
+	for (i = 0; i + 8 < size; i++)
+		if (!text[i] && memchr_inv(text + i, 0, 8))
+			text[i] = ' ';
+}
+
 static int __init ht_init(void)
 {
 	struct ht_persist *p;
@@ -645,6 +655,7 @@ static int __init ht_init(void)
 	for (; i < st.nreport; i++) {
 		ht_vote(old_text, p->report[0][i % NR_REPORT],
 			sizeof(p->report[0]), REPORT_COPIES, REPORT_LEN);
+		ht_fill(old_text, REPORT_LEN);
 		ht_clean(old_text, REPORT_LEN);
 		pr_emerg("report %u of %u from earlier boots\n", i + 1,
 			 st.nreport);
