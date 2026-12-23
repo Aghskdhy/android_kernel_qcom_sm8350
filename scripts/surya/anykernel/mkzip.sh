@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: GPL-2.0-only
 #
 # Pack a surya build as AnyKernel3 zips.
-# Usage: mkzip.sh <build output dir> <AnyKernel3 checkout> <destination dir>
+# Usage: mkzip.sh <build output dir> <AnyKernel3 checkout> <destination dir> [diag]
+# With "diag" only the diagnostic zip is made, for a build that was configured
+# with surya_diag.config.
 set -e
 
 here=$(cd "$(dirname "$0")" && pwd)
-[ $# -eq 3 ] || { sed -n '4,5s/^# //p' "$0"; exit 1; }
+[ $# -eq 3 ] || [ "$#$4" = 4diag ] || { sed -n '4,7s/^# //p' "$0"; exit 1; }
 out=$(realpath "$1")
 ak=$(realpath "$2")
 mkdir -p "$3"
@@ -34,6 +36,14 @@ pack() { # <suffix> <title> <trial>
 	echo "$zip"
 }
 
-pack trial "(TRIAL)" 1
-pack normal "" 0
+diag=0
+grep -q '^CONFIG_SERIAL_EARLYCON_SIMPLEFB=y' "$out/.config" && diag=1
+if [ "$4" ]; then
+	[ $diag = 1 ] || { echo "not a surya_diag.config build"; exit 1; }
+	pack diag "(DIAGNOSTIC)" 1
+else
+	[ $diag = 0 ] || { echo "this is a surya_diag.config build"; exit 1; }
+	pack trial "(TRIAL)" 1
+	pack normal "" 0
+fi
 (cd "$dest" && sha256sum "surya-$ver"-*.zip > SHA256SUMS)

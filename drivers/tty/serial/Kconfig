@@ -87,6 +87,38 @@ config SERIAL_EARLYCON_ARM_SEMIHOST
 	  with "earlycon=smh" on the kernel command line. The console is
 	  enabled when early_param is processed.
 
+config SERIAL_EARLYCON_SIMPLEFB
+	bool "Early console on the bootloader framebuffer"
+	depends on ARM64
+	select SERIAL_CORE
+	select SERIAL_CORE_CONSOLE
+	select SERIAL_EARLYCON
+	select FONT_SUPPORT
+	select FONT_8x16
+	help
+	  Print the kernel log on a 32 bpp framebuffer the bootloader has
+	  left running. This enables the console before any display driver
+	  is probed. This is enabled with "earlycon=simplefb,<address>" on
+	  the kernel command line. The kernel entry code also draws two bars
+	  at the top of the framebuffer, before and after the setup of the
+	  page tables. For debugging only, this slows the boot down.
+
+if SERIAL_EARLYCON_SIMPLEFB
+
+config SERIAL_EARLYCON_SIMPLEFB_BASE
+	hex "Physical address of the framebuffer"
+	default 0x9c000000
+
+config SERIAL_EARLYCON_SIMPLEFB_WIDTH
+	int "Framebuffer width"
+	default 1080
+
+config SERIAL_EARLYCON_SIMPLEFB_HEIGHT
+	int "Framebuffer height"
+	default 2400
+
+endif
+
 config SERIAL_EARLYCON_RISCV_SBI
 	bool "Early console using RISC-V SBI"
 	depends on RISCV

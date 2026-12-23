@@ -106,7 +106,29 @@ pe_header:
 	 *  x24        __primary_switch() .. relocate_kernel()
 	 *                                        current RELR displacement
 	 */
+#ifdef CONFIG_SERIAL_EARLYCON_SIMPLEFB
+	/*
+	 * Fill 64 lines of the bootloader framebuffer, the MMU is off.
+	 * Corrupts x5 - x7.
+	 */
+	.macro	simplefb_bar, line, colour
+	ldr	x5, =CONFIG_SERIAL_EARLYCON_SIMPLEFB_BASE + \line * \
+		     CONFIG_SERIAL_EARLYCON_SIMPLEFB_WIDTH * 4
+	ldr	x6, =64 * CONFIG_SERIAL_EARLYCON_SIMPLEFB_WIDTH
+	ldr	w7, =\colour
+.Lbar\@:
+	str	w7, [x5], #4
+	subs	x6, x6, #1
+	b.ne	.Lbar\@
+	dsb	sy
+	.endm
+#else
+	.macro	simplefb_bar, line, colour
+	.endm
+#endif
+
 ENTRY(stext)
+	simplefb_bar 0, 0xffff0000
 	bl	preserve_boot_args
 	bl	el2_setup			// Drop to EL1, w0=cpu_boot_mode
 	adrp	x23, __PHYS_OFFSET
@@ -120,6 +142,7 @@ ENTRY(stext)
 	 * the TCR will have been set.
 	 */
 	bl	__cpu_setup			// initialise processor
+	simplefb_bar 80, 0xffffff00
 	b	__primary_switch
 ENDPROC(stext)
 
