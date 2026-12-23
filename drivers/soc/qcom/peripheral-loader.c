@@ -1537,7 +1537,7 @@ int pil_desc_init(struct pil_desc *desc)
 				pr_err("SMEM is not initialized.\n");
 			}
 		}
-		if (g_md_toc && g_md_toc->md_toc_init == true) {
+		if (!IS_ERR_OR_NULL(g_md_toc) && g_md_toc->md_toc_init == true) {
 			ss_toc_addr = &g_md_toc->md_ss_toc[desc->minidump_id];
 			pr_debug("Minidump : ss_toc_addr for ss is %pa and desc->minidump_id is %d\n",
 				&ss_toc_addr, desc->minidump_id);

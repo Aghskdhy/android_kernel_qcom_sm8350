@@ -1410,7 +1410,15 @@ static int msm_gpio_init(struct msm_pinctrl *pctrl)
 	girq->parents[0] = pctrl->irq;
 	girq->init_valid_mask = msm_gpio_irq_init_valid_mask;
 
+	/*
+	 * gpiolib reads the direction of all valid lines on registration. With
+	 * no list of the secure lines, defer the read to gpiod_request().
+	 */
+	if (pctrl->soc->no_init_direction)
+		chip->get_direction = NULL;
+
 	ret = gpiochip_add_data(&pctrl->chip, pctrl);
+	chip->get_direction = msm_gpio_template.get_direction;
 	if (ret) {
 		dev_err(pctrl->dev, "Failed register gpiochip\n");
 		return ret;

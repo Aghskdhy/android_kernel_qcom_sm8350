@@ -5061,11 +5061,16 @@ static int arm_smmu_device_dt_probe(struct platform_device *pdev)
 
 	if (smmu->version == ARM_SMMU_V2) {
 		if (smmu->num_context_banks > smmu->num_context_irqs) {
-			dev_err(dev,
-				"found %d context interrupt(s) but have %d context banks. assuming %d context interrupts.\n",
-				smmu->num_context_irqs, smmu->num_context_banks,
-				smmu->num_context_banks);
-			return -ENODEV;
+			/*
+			 * Do not lose the whole SMMU: only hand out the
+			 * context banks that have an interrupt.
+			 */
+			dev_warn(dev,
+				 "found %d context interrupt(s) but have %d context banks. using %d context banks.\n",
+				 smmu->num_context_irqs,
+				 smmu->num_context_banks,
+				 smmu->num_context_irqs);
+			smmu->num_context_banks = smmu->num_context_irqs;
 		}
 		/* Ignore superfluous interrupts */
 		smmu->num_context_irqs = smmu->num_context_banks;

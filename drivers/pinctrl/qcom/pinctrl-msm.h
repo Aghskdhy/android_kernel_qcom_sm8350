@@ -154,6 +154,9 @@ struct msm_gpio_wakeirq_map {
  * @groups:	    An array describing all pin groups the pin SoC supports.
  * @ngroups:	    The numbmer of entries in @groups.
  * @ngpio:	    The number of pingroups the driver should expose as GPIOs.
+ * @no_init_direction: Do not read the direction of every GPIO when the chip is
+ *                  registered. Some TLMM pins can be owned by the secure world
+ *                  and reading them from HLOS is an access violation.
  * @pull_no_keeper: The SoC does not support keeper bias.
  * @wakeirq_map:    The map of wakeup capable GPIOs and the pin at PDC/MPM
  * @nwakeirq_map:   The number of entries in @hierarchy_map
@@ -173,6 +176,7 @@ struct msm_pinctrl_soc_data {
 	const char *const *tiles;
 	unsigned int ntiles;
 	const int *reserved_gpios;
+	bool no_init_direction;
 	const struct msm_gpio_wakeirq_map *wakeirq_map;
 	unsigned int nwakeirq_map;
 	unsigned int *no_wake_gpios;

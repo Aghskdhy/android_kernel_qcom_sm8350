@@ -1482,6 +1482,7 @@ static const struct msm_pinctrl_soc_data sdmmagpie_pinctrl = {
 	.groups = sdmmagpie_groups,
 	.ngroups = ARRAY_SIZE(sdmmagpie_groups),
 	.ngpios = 120,
+	.no_init_direction = true,
 	.wakeirq_map = sdmmagpie_pdc_map,
 	.nwakeirq_map = ARRAY_SIZE(sdmmagpie_pdc_map),
 	.dir_conn = sdmmagpie_dir_conn,
