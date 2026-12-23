@@ -726,6 +726,24 @@ static void trigger_reset_recovery(struct adreno_device *adreno_dev,
 	}
 }
 
+/* Print what the GMU was doing when it did not acknowledge a request */
+static void a6xx_gmu_oob_print_state(struct kgsl_device *device,
+		struct a6xx_gmu_device *gmu)
+{
+	u32 fw, rpmh, gx, intr, gx_vote, mx_vote;
+
+	gmu_core_regread(device, A6XX_GMU_CM3_FW_INIT_RESULT, &fw);
+	gmu_core_regread(device, A6XX_GPU_GMU_CX_GMU_RPMH_POWER_STATE, &rpmh);
+	gmu_core_regread(device, A6XX_GMU_SPTPRAC_PWR_CLK_STATUS, &gx);
+	gmu_core_regread(device, A6XX_GMU_GMU2HOST_INTR_INFO, &intr);
+	gmu_core_regread(device, A6XX_GMU_GX_VOTE_IDX, &gx_vote);
+	gmu_core_regread(device, A6XX_GMU_MX_VOTE_IDX, &mx_vote);
+
+	dev_err(&gmu->pdev->dev,
+		"OOB timeout: fw %x rpmh %x pwr/clk %x intr %x gx/mx vote %x/%x\n",
+		fw, rpmh, gx, intr, gx_vote, mx_vote);
+}
+
 int a6xx_gmu_oob_set(struct kgsl_device *device,
 		enum oob_request req)
 {
@@ -762,6 +780,7 @@ int a6xx_gmu_oob_set(struct kgsl_device *device,
 		GPU_START_TIMEOUT, check)) {
 		if (req == oob_perfcntr)
 			gmu->num_oob_perfcntr--;
+		a6xx_gmu_oob_print_state(device, gmu);
 		gmu_fault_snapshot(device);
 		ret = -ETIMEDOUT;
 		WARN(1, "OOB request %s timed out\n", oob_to_str(req));
@@ -2182,6 +2201,21 @@ static int a6xx_gmu_first_boot(struct adreno_device *adreno_dev)
 	if (ret)
 		goto clks_gdsc_off;
 
+	/*
+	 * The GMU firmware votes for the GX rail through the RSC and the PDC, so
+	 * both sequencers need their ucode before the GMU starts. Without it,
+	 * the oob_boot_slumber request in a6xx_gmu_gfx_rail_on() times out on
+	 * targets with ADRENO_QUIRK_HFI_USE_REG.
+	 */
+	if (!test_bit(GMU_PRIV_PDC_RSC_LOADED, &gmu->flags)) {
+		ret = a6xx_load_pdc_ucode(adreno_dev);
+		if (ret)
+			goto clks_gdsc_off;
+
+		a6xx_load_rsc_ucode(adreno_dev);
+		set_bit(GMU_PRIV_PDC_RSC_LOADED, &gmu->flags);
+	}
+
 	a6xx_gmu_register_config(adreno_dev);
 
 	a6xx_gmu_version_info(adreno_dev);
@@ -2208,15 +2242,6 @@ static int a6xx_gmu_first_boot(struct adreno_device *adreno_dev)
 		ret = a6xx_gmu_sptprac_enable(adreno_dev);
 		if (ret)
 			goto err;
-	}
-
-	if (!test_bit(GMU_PRIV_PDC_RSC_LOADED, &gmu->flags)) {
-		ret = a6xx_load_pdc_ucode(adreno_dev);
-		if (ret)
-			goto err;
-
-		a6xx_load_rsc_ucode(adreno_dev);
-		set_bit(GMU_PRIV_PDC_RSC_LOADED, &gmu->flags);
 	}
 
 	ret = a6xx_gmu_hfi_start(adreno_dev);
