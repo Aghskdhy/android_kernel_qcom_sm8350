@@ -6,7 +6,9 @@
 #include <linux/cdev.h>
 #include <linux/device.h>
 #include <linux/fs.h>
+#include <linux/surya_log.h>
 #include <linux/uaccess.h>
+#include <linux/uio.h>
 #include "internal.h"
 
 static DEFINE_MUTEX(pmsg_lock);
@@ -34,10 +36,39 @@ static ssize_t write_pmsg(struct file *file, const char __user *buf,
 	return ret ? ret : count;
 }
 
+#ifdef CONFIG_SURYA_LOG
+/* A message comes in one writev(), show it to surya_log in one piece */
+static ssize_t write_iter_pmsg(struct kiocb *iocb, struct iov_iter *from)
+{
+	ssize_t done = 0, ret;
+
+	if (!iter_is_iovec(from))
+		return -EINVAL;
+
+	surya_log_pmsg(from);
+
+	while (iov_iter_count(from)) {
+		struct iovec iov = iov_iter_iovec(from);
+
+		ret = write_pmsg(iocb->ki_filp, iov.iov_base, iov.iov_len,
+				 &iocb->ki_pos);
+		if (ret < 0)
+			return done ? done : ret;
+		iov_iter_advance(from, iov.iov_len);
+		done += iov.iov_len;
+	}
+	return done;
+}
+#endif
+
 static const struct file_operations pmsg_fops = {
 	.owner		= THIS_MODULE,
 	.llseek		= noop_llseek,
+#ifdef CONFIG_SURYA_LOG
+	.write_iter	= write_iter_pmsg,
+#else
 	.write		= write_pmsg,
+#endif
 };
 
 static struct class *pmsg_class;

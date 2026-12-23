@@ -1,0 +1,373 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * /proc/<pid>/surya_log: why the internal storage or the SIM does not work.
+ *
+ * The log of Android can only be read with a bug report, which is hard to get
+ * off a phone without storage. All the log messages also go through /dev/pmsg0,
+ * so keep the ones about the storage there and show them together with the
+ * matching lines of the kernel log. The file is in the directory of the reading
+ * process because apps can read nothing else in /proc.
+ *
+ * Everybody can read this. For debugging only.
+ */
+#include <linux/cpufreq.h>
+#include <linux/cpumask.h>
+#include <linux/ctype.h>
+#include <linux/kernel.h>
+#include <linux/kmsg_dump.h>
+#include <linux/ktime.h>
+#include <linux/math64.h>
+#include <linux/mutex.h>
+#include <linux/sched/cputime.h>
+#include <linux/sched/loadavg.h>
+#include <linux/sched/signal.h>
+#include <linux/sched/task.h>
+#include <linux/seq_file.h>
+#include <linux/spinlock.h>
+#include <linux/string.h>
+#include <linux/surya_log.h>
+#include <linux/uio.h>
+#include <linux/utsname.h>
+
+/*
+ * A message has the header of pmsg (magic, length, uid, pid), the header of
+ * logd (id, tid, time), the priority, the tag and the text.
+ */
+#define LOG_MAGIC	'l'
+#define OFS_PID		5
+#define OFS_ID		7
+#define OFS_PRIO	18
+#define OFS_TAG		19
+#define ID_MAIN		0
+#define ID_SYSTEM	3
+#define ID_CRASH	4
+#define PRIO_DEBUG	3
+#define PRIO_INFO	4
+#define PRIO_WARN	5
+
+#define TEXT_LEN	360
+#define ANR_LEN		2000
+#define NR_ANR		3
+#define NR_TOP		12
+#define NR_FIRST	90
+#define NR_LAST		90
+#define CRASH_LINES	14
+
+struct entry {
+	u32 ms;
+	char prio;
+	char text[TEXT_LEN];
+};
+
+static struct entry first[NR_FIRST], last[NR_LAST];
+static unsigned int count, crash_left;
+/* Reports of an app that hangs, with the CPU usage */
+static char anr[NR_ANR][ANR_LEN];
+static unsigned int anr_count;
+static u16 crash_pid;
+static DEFINE_SPINLOCK(lock);
+
+static const struct {
+	const char *tag;
+	int prio;
+} tags[] = {
+	{ "vold", PRIO_DEBUG },
+	{ "sdcard", PRIO_DEBUG },
+	{ "StorageManagerService", PRIO_DEBUG },
+	{ "StorageSessionController", PRIO_DEBUG },
+	{ "StorageUserConnection", PRIO_DEBUG },
+	{ "ExternalStorageServiceImpl", PRIO_DEBUG },
+	{ "FuseDaemon", PRIO_INFO },
+	{ "MediaProvider", PRIO_WARN },
+	{ "MediaService", PRIO_WARN },
+};
+
+static bool wanted(const char *tag, const char *msg, int prio, u16 pid)
+{
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(tags); i++)
+		if (!strcmp(tag, tags[i].tag))
+			return prio >= tags[i].prio;
+
+	if (strstr(msg, "providers.media") || strstr(msg, "media.module")) {
+		if (!strcmp(tag, "DEBUG")) {
+			crash_pid = pid;
+			crash_left = CRASH_LINES;
+			return true;
+		}
+		return prio >= PRIO_WARN ||
+			(!strcmp(tag, "ActivityManager") && prio >= PRIO_INFO);
+	}
+
+	/* The rest of the report of a native crash of the media provider */
+	if (crash_left && pid == crash_pid && !strcmp(tag, "DEBUG")) {
+		crash_left--;
+		return true;
+	}
+	return false;
+}
+
+/* Long numbers identify the phone, the SIM or an account */
+static void clean(char *s)
+{
+	char *p, *end;
+
+	for (p = s; *p; p++) {
+		if (*p == '\n')
+			*p = '|';
+		else if (!isascii(*p) || !isprint(*p))
+			*p = ' ';
+	}
+	for (p = s; *p; p = end + !!*end) {
+		for (end = p; isdigit(*end); end++)
+			;
+		if (end - p >= 10)
+			memset(p, 'X', end - p);
+	}
+}
+
+/* Keep the first reports and overwrite the last one */
+static void save_anr(const struct iov_iter *from)
+{
+	static char buf[ANR_LEN];	/* under anr_lock */
+	static DEFINE_MUTEX(anr_lock);
+	struct iov_iter iter = *from;
+	size_t len;
+
+	mutex_lock(&anr_lock);
+	iov_iter_advance(&iter, OFS_TAG);
+	len = copy_from_iter(buf, min(iov_iter_count(&iter), sizeof(buf) - 1),
+			     &iter);
+	buf[len] = '\0';
+	/* The end of the tag */
+	if (strlen(buf) < len)
+		buf[strlen(buf)] = ' ';
+	clean(buf);
+	spin_lock_irq(&lock);
+	strscpy(anr[min(anr_count, NR_ANR - 1U)], buf, ANR_LEN);
+	anr_count++;
+	spin_unlock_irq(&lock);
+	mutex_unlock(&anr_lock);
+}
+
+/* Called for each write to /dev/pmsg0, does not consume @from */
+void surya_log_pmsg(const struct iov_iter *from)
+{
+	struct iov_iter iter = *from;
+	char buf[TEXT_LEN + OFS_TAG], *tag = buf + OFS_TAG, *msg;
+	struct entry *e;
+	unsigned long flags;
+	size_t len;
+	u16 pid;
+
+	len = copy_from_iter(buf, min(iov_iter_count(&iter), sizeof(buf) - 1),
+			     &iter);
+	if (len < OFS_TAG + 2 || buf[0] != LOG_MAGIC)
+		return;
+	if (buf[OFS_ID] != ID_MAIN && buf[OFS_ID] != ID_SYSTEM &&
+	    buf[OFS_ID] != ID_CRASH)
+		return;
+	buf[len] = '\0';
+	msg = tag + strlen(tag) + 1;
+	if (msg >= buf + len)
+		return;
+	memcpy(&pid, buf + OFS_PID, sizeof(pid));
+
+	if (!strcmp(tag, "ActivityManager") && !strncmp(msg, "ANR in", 6) &&
+	    strstr(msg, "media"))
+		save_anr(from);
+
+	spin_lock_irqsave(&lock, flags);
+	if (wanted(tag, msg, buf[OFS_PRIO], pid)) {
+		e = count < NR_FIRST ? &first[count] :
+			&last[(count - NR_FIRST) % NR_LAST];
+		e->ms = ktime_to_ms(ktime_get_boottime());
+		e->prio = buf[OFS_PRIO];
+		scnprintf(e->text, sizeof(e->text), "%s(%u): %s", tag, pid,
+			  msg);
+		clean(e->text);
+		count++;
+	}
+	spin_unlock_irqrestore(&lock, flags);
+}
+
+static void show_entry(struct seq_file *m, const struct entry *src)
+{
+	static const char prio[] = "??VDIWEF";
+	static struct entry e;	/* under show_lock */
+
+	spin_lock_irq(&lock);
+	e = *src;
+	spin_unlock_irq(&lock);
+	seq_printf(m, "%4u.%03u %c %s\n", e.ms / 1000, e.ms % 1000,
+		   prio[e.prio & 7], e.text);
+}
+
+static bool is_kernel_line(const char *s)
+{
+	static const char * const words[] = {
+		"sdcardfs", "fuse", "media.module", "mediaprovider", "vold",
+		"Out of memory", "discard_writes",
+	};
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(words); i++)
+		if (strstr(s, words[i]))
+			return true;
+	return false;
+}
+
+static bool is_sim_line(const char *s)
+{
+	return strstr(s, "sim_diag: ") || strstr(s, "surya_sim_detect: ");
+}
+
+/* Lines of the kernel log, the first @head and the last @tail that match */
+static void show_kernel(struct seq_file *m, bool sim, int head, int tail)
+{
+	static char line[512];	/* under show_lock */
+	struct kmsg_dumper dumper = { .active = true };
+	int n = 0, total = 0;
+	size_t len;
+
+	kmsg_dump_rewind(&dumper);
+	while (kmsg_dump_get_line(&dumper, false, line, sizeof(line) - 1, &len)) {
+		line[len] = '\0';
+		total += sim ? is_sim_line(line) : is_kernel_line(line);
+	}
+
+	dumper.active = true;
+	kmsg_dump_rewind(&dumper);
+	while (kmsg_dump_get_line(&dumper, false, line, sizeof(line) - 1, &len)) {
+		line[len] = '\0';
+		if (!(sim ? is_sim_line(line) : is_kernel_line(line)))
+			continue;
+		n++;
+		if (n > head && n <= total - tail) {
+			if (n == head + 1)
+				seq_puts(m, "...\n");
+			continue;
+		}
+		strim(line);
+		clean(line);
+		seq_printf(m, "%s\n", line);
+	}
+}
+
+/* What the processes that mount the storage are waiting for */
+static void show_threads(struct seq_file *m)
+{
+	struct task_struct *p, *t;
+	int n = 0;
+
+	rcu_read_lock();
+	for_each_process_thread(p, t) {
+		bool all = strstr(p->comm, "media.module") ||
+			!strcmp(p->comm, "vold");
+
+		if (!all && strncmp(t->comm, "StorageManagerS", 15))
+			continue;
+		if (++n > 60)
+			break;
+		seq_printf(m, "%s/%s %c %ps\n", p->comm, t->comm,
+			   task_state_to_char(t), (void *)get_wchan(t));
+	}
+	rcu_read_unlock();
+	if (!n)
+		seq_puts(m, "none\n");
+}
+
+/* The clocks of the CPUs, and who has used them most since the boot */
+static void show_cpu(struct seq_file *m)
+{
+	static struct {
+		char comm[TASK_COMM_LEN];
+		pid_t pid;
+		u64 ns;
+	} top[NR_TOP];	/* under show_lock */
+	struct cpufreq_policy *policy;
+	struct task_struct *p;
+	unsigned long load[3];
+	int cpu, i, j;
+
+	get_avenrun(load, FIXED_1 / 200, 0);
+	seq_printf(m, "load %lu.%02lu %lu.%02lu, online %*pbl\n",
+		   LOAD_INT(load[0]), LOAD_FRAC(load[0]), LOAD_INT(load[1]),
+		   LOAD_FRAC(load[1]), cpumask_pr_args(cpu_online_mask));
+	for_each_online_cpu(cpu) {
+		policy = cpufreq_cpu_get(cpu);
+		if (!policy)
+			continue;
+		if (cpu == cpumask_first(policy->cpus))
+			seq_printf(m, "cpu%d: %u, limit %u to %u, hardware %u\n",
+				   cpu, policy->cur, policy->min, policy->max,
+				   policy->cpuinfo.max_freq);
+		cpufreq_cpu_put(policy);
+	}
+
+	memset(top, 0, sizeof(top));
+	rcu_read_lock();
+	for_each_process(p) {
+		struct task_cputime t;
+		u64 ns;
+
+		thread_group_cputime(p, &t);
+		ns = t.utime + t.stime;
+		for (i = 0; i < NR_TOP && top[i].ns >= ns; i++)
+			;
+		if (i == NR_TOP)
+			continue;
+		for (j = NR_TOP - 1; j > i; j--)
+			top[j] = top[j - 1];
+		strscpy(top[i].comm, p->comm, TASK_COMM_LEN);
+		top[i].pid = p->pid;
+		top[i].ns = ns;
+	}
+	rcu_read_unlock();
+	for (i = 0; i < NR_TOP && top[i].ns; i++)
+		seq_printf(m, "%s(%d) %llus%s", top[i].comm, top[i].pid,
+			   div_u64(top[i].ns, NSEC_PER_SEC),
+			   i % 4 == 3 ? "\n" : ", ");
+	seq_putc(m, '\n');
+}
+
+int surya_log_show(struct seq_file *m, struct pid_namespace *ns,
+		   struct pid *pid, struct task_struct *task)
+{
+	static DEFINE_MUTEX(show_lock);
+	unsigned int i, n;
+
+	mutex_lock(&show_lock);
+	n = READ_ONCE(count);
+	seq_printf(m, "%s up %llds, %u messages\n== android\n",
+		   utsname()->version, ktime_get_boottime_seconds(), n);
+	for (i = 0; i < min_t(unsigned int, n, NR_FIRST); i++)
+		show_entry(m, &first[i]);
+	if (n > NR_FIRST + NR_LAST) {
+		seq_puts(m, "...\n");
+		i = n - NR_LAST;
+	}
+	for (; i < n; i++)
+		show_entry(m, &last[(i - NR_FIRST) % NR_LAST]);
+
+	seq_printf(m, "== %u hangs of media apps\n", anr_count);
+	for (i = 0; i < min_t(unsigned int, anr_count, NR_ANR); i++) {
+		static char text[ANR_LEN];	/* under show_lock */
+
+		spin_lock_irq(&lock);
+		strscpy(text, anr[i], sizeof(text));
+		spin_unlock_irq(&lock);
+		seq_printf(m, "%s\n", text);
+	}
+	seq_puts(m, "== cpu\n");
+	show_cpu(m);
+	seq_puts(m, "== threads\n");
+	show_threads(m);
+	seq_puts(m, "== kernel\n");
+	show_kernel(m, false, 15, 25);
+	seq_puts(m, "== sim\n");
+	show_kernel(m, true, 45, 8);
+	mutex_unlock(&show_lock);
+	return 0;
+}

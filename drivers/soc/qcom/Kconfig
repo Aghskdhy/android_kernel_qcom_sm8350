@@ -1396,6 +1396,17 @@ config SURYA_SIM_DIAG
 
 	  If unsure, say N.
 
+config SURYA_LOG
+	bool "Show the log of the storage and the SIM in /proc/<pid>/surya_log"
+	depends on ARCH_SDMMAGPIE && PSTORE_PMSG=y
+	help
+	  Keep the messages of Android about the internal storage and show them
+	  with the matching part of the kernel log in a file that every app can
+	  read. For debugging only, as this shows a part of the log to
+	  everybody.
+
+	  If unsure, say N.
+
 source "drivers/soc/qcom/icnss2/Kconfig"
 
 source "drivers/soc/qcom/gnsssirf/Kconfig"

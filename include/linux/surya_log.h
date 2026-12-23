@@ -1,0 +1,19 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+#ifndef _LINUX_SURYA_LOG_H
+#define _LINUX_SURYA_LOG_H
+
+struct iov_iter;
+struct pid;
+struct pid_namespace;
+struct seq_file;
+struct task_struct;
+
+#ifdef CONFIG_SURYA_LOG
+void surya_log_pmsg(const struct iov_iter *from);
+int surya_log_show(struct seq_file *m, struct pid_namespace *ns,
+		   struct pid *pid, struct task_struct *task);
+#else
+static inline void surya_log_pmsg(const struct iov_iter *from) { }
+#endif
+
+#endif
