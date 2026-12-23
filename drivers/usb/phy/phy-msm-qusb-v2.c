@@ -1053,15 +1053,16 @@ static int qusb2_get_regulators(struct qusb_phy *qphy)
 
 	/*
 	 * Not every target feeds the reference generator from a regulator.
-	 * A dummy regulator would refuse the voltage request.
+	 * Without the property the regulator core looks for a regulator that
+	 * is called "refgen", and finds the one of the SoC, which has no
+	 * voltage control.
 	 */
-	qphy->refgen = devm_regulator_get_optional(dev, "refgen");
-	if (IS_ERR(qphy->refgen)) {
-		if (PTR_ERR(qphy->refgen) != -ENODEV) {
+	if (of_find_property(dev->of_node, "refgen-supply", NULL)) {
+		qphy->refgen = devm_regulator_get(dev, "refgen");
+		if (IS_ERR(qphy->refgen)) {
 			dev_err(dev, "unable to get refgen supply\n");
 			return PTR_ERR(qphy->refgen);
 		}
-		qphy->refgen = NULL;
 	}
 
 	return 0;
