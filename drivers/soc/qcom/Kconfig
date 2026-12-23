@@ -1376,6 +1376,16 @@ config SDX_EXT_IPC
 
       If unsure, say N.
 
+config SURYA_SIM_DIAG
+	bool "Log the state of the SIM slots of surya"
+	depends on ARCH_SDMMAGPIE && MFD_SPMI_PMIC
+	help
+	  Watch the pins and the regulators of the SIM slots, which only the
+	  modem controls, and log the changes. This does not write to the
+	  hardware. For debugging only.
+
+	  If unsure, say N.
+
 source "drivers/soc/qcom/icnss2/Kconfig"
 
 source "drivers/soc/qcom/gnsssirf/Kconfig"
