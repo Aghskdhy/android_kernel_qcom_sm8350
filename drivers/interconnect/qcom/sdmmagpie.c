@@ -26,6 +26,9 @@ static DEFINE_MUTEX(probe_list_lock);
 
 static int probe_count;
 
+static struct qcom_icc_bcm bcm_ip0;
+static struct qcom_icc_bcm bcm_mm1;
+
 static struct qcom_icc_node qhm_a1noc_cfg = {
 	.name = "qhm_a1noc_cfg",
 	.id = MASTER_A1NOC_CFG,
@@ -262,6 +265,7 @@ static struct qcom_icc_node qxm_ipa = {
 	.buswidth = 8,
 	.noc_ops = &qcom_qnoc4_ops,
 	.qosbox = &qxm_ipa_qos,
+	.qos_bcm = &bcm_ip0,
 	.num_links = 1,
 	.links = { SLAVE_A2NOC_SNOC },
 };
@@ -543,6 +547,7 @@ static struct qcom_icc_node qnm_mnoc_hf = {
 	.buswidth = 32,
 	.noc_ops = &qcom_qnoc4_ops,
 	.qosbox = &qnm_mnoc_hf_qos,
+	.qos_bcm = &bcm_mm1,
 	.num_links = 1,
 	.links = { SLAVE_LLCC },
 };
@@ -564,6 +569,7 @@ static struct qcom_icc_node qnm_mnoc_sf = {
 	.buswidth = 32,
 	.noc_ops = &qcom_qnoc4_ops,
 	.qosbox = &qnm_mnoc_sf_qos,
+	.qos_bcm = &bcm_mm1,
 	.num_links = 2,
 	.links = { SLAVE_LLCC, SLAVE_GEM_NOC_SNOC },
 };
@@ -699,6 +705,7 @@ static struct qcom_icc_node qxm_camnoc_hf = {
 	.buswidth = 32,
 	.noc_ops = &qcom_qnoc4_ops,
 	.qosbox = &qxm_camnoc_hf_qos,
+	.qos_bcm = &bcm_mm1,
 	.num_links = 1,
 	.links = { SLAVE_MNOC_HF_MEM_NOC },
 };
@@ -720,6 +727,7 @@ static struct qcom_icc_node qxm_camnoc_nrt = {
 	.buswidth = 8,
 	.noc_ops = &qcom_qnoc4_ops,
 	.qosbox = &qxm_camnoc_nrt_qos,
+	.qos_bcm = &bcm_mm1,
 	.num_links = 1,
 	.links = { SLAVE_MNOC_SF_MEM_NOC },
 };
@@ -741,6 +749,7 @@ static struct qcom_icc_node qxm_camnoc_rt = {
 	.buswidth = 32,
 	.noc_ops = &qcom_qnoc4_ops,
 	.qosbox = &qxm_camnoc_rt_qos,
+	.qos_bcm = &bcm_mm1,
 	.num_links = 1,
 	.links = { SLAVE_MNOC_HF_MEM_NOC },
 };
@@ -762,6 +771,7 @@ static struct qcom_icc_node qxm_camnoc_sf = {
 	.buswidth = 32,
 	.noc_ops = &qcom_qnoc4_ops,
 	.qosbox = &qxm_camnoc_sf_qos,
+	.qos_bcm = &bcm_mm1,
 	.num_links = 1,
 	.links = { SLAVE_MNOC_SF_MEM_NOC },
 };
@@ -783,6 +793,7 @@ static struct qcom_icc_node qxm_mdp0 = {
 	.buswidth = 32,
 	.noc_ops = &qcom_qnoc4_ops,
 	.qosbox = &qxm_mdp0_qos,
+	.qos_bcm = &bcm_mm1,
 	.num_links = 1,
 	.links = { SLAVE_MNOC_HF_MEM_NOC },
 };
@@ -804,6 +815,7 @@ static struct qcom_icc_node qxm_mdp1 = {
 	.buswidth = 32,
 	.noc_ops = &qcom_qnoc4_ops,
 	.qosbox = &qxm_mdp1_qos,
+	.qos_bcm = &bcm_mm1,
 	.num_links = 1,
 	.links = { SLAVE_MNOC_HF_MEM_NOC },
 };
@@ -825,6 +837,7 @@ static struct qcom_icc_node qxm_rot = {
 	.buswidth = 32,
 	.noc_ops = &qcom_qnoc4_ops,
 	.qosbox = &qxm_rot_qos,
+	.qos_bcm = &bcm_mm1,
 	.num_links = 1,
 	.links = { SLAVE_MNOC_SF_MEM_NOC },
 };
@@ -846,6 +859,7 @@ static struct qcom_icc_node qxm_venus0 = {
 	.buswidth = 32,
 	.noc_ops = &qcom_qnoc4_ops,
 	.qosbox = &qxm_venus0_qos,
+	.qos_bcm = &bcm_mm1,
 	.num_links = 1,
 	.links = { SLAVE_MNOC_SF_MEM_NOC },
 };
@@ -867,6 +881,7 @@ static struct qcom_icc_node qxm_venus1 = {
 	.buswidth = 32,
 	.noc_ops = &qcom_qnoc4_ops,
 	.qosbox = &qxm_venus1_qos,
+	.qos_bcm = &bcm_mm1,
 	.num_links = 1,
 	.links = { SLAVE_MNOC_SF_MEM_NOC },
 };
@@ -888,6 +903,7 @@ static struct qcom_icc_node qxm_venus_arm9 = {
 	.buswidth = 8,
 	.noc_ops = &qcom_qnoc4_ops,
 	.qosbox = &qxm_venus_arm9_qos,
+	.qos_bcm = &bcm_mm1,
 	.num_links = 1,
 	.links = { SLAVE_MNOC_SF_MEM_NOC },
 };
