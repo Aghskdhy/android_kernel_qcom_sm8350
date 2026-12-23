@@ -197,6 +197,24 @@ config DMA_FENCE_TRACE
 	  lockup related problems for dma-buffers shared across multiple
 	  devices.
 
+config HANG_TRACE
+	bool "Report the register access that hangs a CPU during boot"
+	depends on ARM64 && SERIAL_EARLYCON_SIMPLEFB && !KVM
+	help
+	  Record every probe, MMIO access and SMC. When a CPU stops taking
+	  its timer interrupt, show what it did last on the framebuffer. The
+	  probe that hung is left out after the next warm reset. For
+	  debugging only, this makes all register accesses slower.
+
+config HANG_TRACE_BASE
+	hex "Physical address of the record"
+	depends on HANG_TRACE
+	default 0x9dbf0000
+	help
+	  64 KiB of reserved memory that keeps its contents over a warm
+	  reset. The default is the end of the ramoops region of surya, see
+	  ramoops_parse_dt().
+
 config GENERIC_ARCH_TOPOLOGY
 	bool
 	help

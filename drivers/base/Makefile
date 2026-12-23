@@ -9,6 +9,8 @@ obj-y			:= component.o core.o bus.o dd.o syscore.o \
 			   devcon.o swnode.o
 obj-$(CONFIG_DEVTMPFS)	+= devtmpfs.o
 obj-y			+= power/
+obj-$(CONFIG_HANG_TRACE) += hang_trace.o
+CFLAGS_REMOVE_hang_trace.o = $(CC_FLAGS_FTRACE)
 obj-$(CONFIG_ISA_BUS_API)	+= isa.o
 obj-y				+= firmware_loader/
 obj-$(CONFIG_NUMA)	+= node.o

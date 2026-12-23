@@ -10,6 +10,7 @@
 #include <linux/console.h>
 #include <linux/delay.h>
 #include <linux/font.h>
+#include <linux/hang_trace.h>
 #include <linux/init.h>
 #include <linux/io.h>
 #include <linux/memblock.h>
@@ -33,6 +34,7 @@ static phys_addr_t fb_base;
 static unsigned int row, col, rows, cols;
 static void *fb_virt;
 static struct console *fb_con;
+static bool fb_held;
 
 /*
  * A reset by the secure world gives no time to read the last line, so hold
@@ -110,7 +112,7 @@ static void fb_draw(const char *s, unsigned int n)
 	col += n;
 }
 
-static void simplefb_write(struct console *con, const char *s, unsigned int num)
+static void fb_puts(const char *s, unsigned int num)
 {
 	unsigned int n;
 
@@ -130,6 +132,39 @@ static void simplefb_write(struct console *con, const char *s, unsigned int num)
 		num -= n;
 	}
 }
+
+static void simplefb_write(struct console *con, const char *s, unsigned int num)
+{
+	if (!READ_ONCE(fb_held))
+		fb_puts(s, num);
+}
+
+#ifdef CONFIG_HANG_TRACE
+/*
+ * This does not go through printk, the CPU that hangs may own the console.
+ * Another CPU can still be in the middle of a line, that is not worth a lock.
+ */
+void simplefb_show(const char *text)
+{
+	unsigned int r, delay = line_delay;
+
+	if (!fb_virt)
+		return;
+	WRITE_ONCE(fb_held, true);
+	line_delay = 0;
+	for (r = 0; r < rows; r++)
+		fb_clear_row(r, 0xff000000);
+	row = 0;
+	col = 0;
+	fb_puts(text, strlen(text));
+	line_delay = delay;
+}
+
+void simplefb_release(void)
+{
+	WRITE_ONCE(fb_held, false);
+}
+#endif
 
 /* early_memremap() is gone after boot */
 static int __init simplefb_remap(void)

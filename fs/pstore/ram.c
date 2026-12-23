@@ -756,6 +756,12 @@ static int ramoops_parse_dt(struct platform_device *pdev,
 
 #undef parse_size
 
+	/* The last half of the pmsg area belongs to hang_trace */
+	if (IS_ENABLED(CONFIG_HANG_TRACE) && pdata->pmsg_size) {
+		pdata->pmsg_size /= 2;
+		pdata->mem_size -= pdata->pmsg_size;
+	}
+
 	/*
 	 * Some old Chromebooks relied on the kernel setting the
 	 * console_size and pmsg_size to the record size since that's

@@ -40,7 +40,7 @@ diag=0
 grep -q '^CONFIG_SERIAL_EARLYCON_SIMPLEFB=y' "$out/.config" && diag=1
 if [ "$4" ]; then
 	[ $diag = 1 ] || { echo "not a surya_diag.config build"; exit 1; }
-	pack diag "(DIAGNOSTIC)" 1
+	pack diag2 "(DIAGNOSTIC 2)" 1
 else
 	[ $diag = 0 ] || { echo "this is a surya_diag.config build"; exit 1; }
 	pack trial "(TRIAL)" 1

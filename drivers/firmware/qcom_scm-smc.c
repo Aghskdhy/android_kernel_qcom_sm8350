@@ -4,6 +4,7 @@
 
 #include <linux/io.h>
 #include <linux/errno.h>
+#include <linux/hang_trace.h>
 #include <linux/delay.h>
 #include <linux/of.h>
 #include <linux/mutex.h>
@@ -417,6 +418,7 @@ static void __qcom_scm_call_do_quirk(const struct arm_smccc_args *smc,
 #if IS_ENABLED(CONFIG_QCOM_SCM_QCPE)
 	scm_call_qcpe(smc, res, atomic);
 #else
+	hang_trace_smc_begin(smc->a[0]);
 	do {
 		arm_smccc_smc_quirk(a0, smc->a[1], smc->a[2], smc->a[3],
 				    smc->a[4], smc->a[5], quirk.state.a6,
@@ -426,6 +428,7 @@ static void __qcom_scm_call_do_quirk(const struct arm_smccc_args *smc,
 			a0 = res->a0;
 
 	} while (res->a0 == QCOM_SCM_INTERRUPTED);
+	hang_trace_smc_end();
 #endif
 	if (trace)
 		trace_scm_call(smc->a, res, ktime_us_delta(ktime_get(), time));
@@ -580,10 +583,12 @@ static void __qcom_scm_call_do(const struct arm_smccc_args *smc,
 	if (trace)
 		time = ktime_get();
 
+	hang_trace_smc_begin(smc->a[0]);
 	do {
 		arm_smccc_smc(smc->a[0], smc->a[1], smc->a[2], smc->a[3],
 			      smc->a[4], smc->a[5], smc->a[6], smc->a[7], res);
 	} while (res->a0 == QCOM_SCM_INTERRUPTED);
+	hang_trace_smc_end();
 
 	if (trace)
 		trace_scm_call(smc->a, res, ktime_us_delta(ktime_get(), time));

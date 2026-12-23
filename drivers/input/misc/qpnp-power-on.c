@@ -2499,6 +2499,11 @@ static int qpnp_pon_probe(struct platform_device *pdev)
 
 	if (sys_reset)
 		sys_reset_dev = pon;
+
+	/* The record in memory has to survive a reset by the watchdog */
+	if (IS_ENABLED(CONFIG_HANG_TRACE) && sys_reset)
+		qpnp_pon_reset_config(pon, PON_POWER_OFF_WARM_RESET);
+
 	if (modem_reset)
 		modem_reset_dev = pon;
 

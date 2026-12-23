@@ -1,0 +1,586 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Find the driver and the register access that hang a CPU during boot.
+ *
+ * An access to a block without power or clock stalls the CPU for good. That
+ * CPU takes no interrupt any more, so it can not report anything itself.
+ * Record what every CPU does, and let the other CPUs notice the missing timer
+ * tick and print the record on the framebuffer.
+ *
+ * The record is also kept in memory that survives a warm reset. The next boot
+ * leaves out the probe that hung, so the boot gets one step further with
+ * every reset. A power off clears the list. For debugging only.
+ */
+#define pr_fmt(fmt) "hang_trace: " fmt
+
+#include <linux/atomic.h>
+#include <linux/cpuhotplug.h>
+#include <linux/cpumask.h>
+#include <linux/delay.h>
+#include <linux/device.h>
+#include <linux/hang_trace.h>
+#include <linux/hrtimer.h>
+#include <linux/io.h>
+#include <linux/kernel.h>
+#include <linux/ktime.h>
+#include <linux/mm.h>
+#include <linux/moduleparam.h>
+#include <linux/percpu.h>
+#include <linux/platform_device.h>
+#include <linux/sched.h>
+#include <linux/sched/clock.h>
+#include <linux/sched/debug.h>
+#include <linux/slab.h>
+#include <linux/smp.h>
+#include <linux/spinlock.h>
+#include <linux/uaccess.h>
+#include <linux/vmalloc.h>
+
+#include <asm/pgtable.h>
+#include <asm/sections.h>
+
+#define HT_MAGIC	0x48545203
+#define NAME_LEN	48
+#define NR_SLOTS	32
+#define NR_SKIP		32
+#define NR_ACCESS	4
+#define REPORT_LEN	3072
+
+#define TICK_NS		NSEC_PER_SEC
+#define CPU_HUNG_NS	(4 * NSEC_PER_SEC)
+#define PROBE_SLOW_NS	(20 * NSEC_PER_SEC)
+
+struct ht_persist {
+	u32 magic;
+	u32 boots;
+	u32 nskip;
+	u32 done;
+	char culprit[NAME_LEN];
+	char initcall[NAME_LEN];
+	char skip[NR_SKIP][NAME_LEN];
+	char report[REPORT_LEN];
+};
+
+struct ht_slot {
+	struct task_struct *task;
+	u64 start;
+	u32 seq;
+	char dev[NAME_LEN];
+	char drv[NAME_LEN];
+};
+
+enum { ACC_NONE, ACC_READ, ACC_WRITE, ACC_SMC };
+
+struct ht_access {
+	unsigned long addr;
+	unsigned long fp;
+	struct task_struct *task;
+	u64 time;
+	u8 type;
+	u8 done;
+};
+
+struct ht_cpu {
+	struct ht_access acc[NR_ACCESS];
+	unsigned int idx;
+	u64 beat;
+};
+
+static struct ht_slot slots[NR_SLOTS];
+static struct ht_cpu cpus[NR_CPUS];
+static DEFINE_RAW_SPINLOCK(slot_lock);
+static DEFINE_RAW_SPINLOCK(report_lock);
+static DEFINE_PER_CPU(struct hrtimer, ht_timer);
+static struct ht_persist *pers;
+static char report[REPORT_LEN];
+static char prev_culprit[NAME_LEN];
+static initcall_t cur_initcall;
+static u32 probe_seq;
+static u64 next_status;
+
+/* The culprit of the report on the screen */
+static int shown_cpu = -1;
+static int shown_slot = -1;
+static u32 shown_seq;
+/* The watchdog is about to reset, leave the screen alone */
+static bool frozen;
+
+/* Called from every MMIO accessor. Must not use MMIO, locks or printk. */
+static __always_inline void ht_note(unsigned long addr, u8 type)
+{
+	struct ht_cpu *c = &cpus[raw_smp_processor_id()];
+	unsigned int i = c->idx + 1;
+	struct ht_access *a = &c->acc[i % NR_ACCESS];
+
+	a->addr = addr;
+	a->fp = (unsigned long)__builtin_frame_address(0);
+	a->task = current;
+	a->time = local_clock();
+	a->type = type;
+	a->done = 0;
+	/* other CPUs look at this one only after it stopped */
+	c->idx = i;
+	dsb(ishst);
+}
+
+static __always_inline void ht_done(void)
+{
+	struct ht_cpu *c = &cpus[raw_smp_processor_id()];
+
+	c->acc[c->idx % NR_ACCESS].done = 1;
+}
+
+void notrace noinline hang_trace_mmio_read(const volatile void __iomem *addr)
+{
+	ht_note((unsigned long)addr, ACC_READ);
+}
+EXPORT_SYMBOL(hang_trace_mmio_read);
+
+void notrace noinline hang_trace_mmio_write(const volatile void __iomem *addr)
+{
+	ht_note((unsigned long)addr, ACC_WRITE);
+}
+EXPORT_SYMBOL(hang_trace_mmio_write);
+
+void notrace noinline hang_trace_mmio_done(void)
+{
+	ht_done();
+}
+EXPORT_SYMBOL(hang_trace_mmio_done);
+
+void notrace noinline hang_trace_smc_begin(u32 id)
+{
+	ht_note(id, ACC_SMC);
+}
+
+void notrace noinline hang_trace_smc_end(void)
+{
+	ht_done();
+}
+
+int hang_trace_probe_begin(struct device *dev, struct device_driver *drv)
+{
+	const char *name = dev_name(dev);
+	unsigned long flags;
+	u32 i;
+
+	for (i = 0; pers && i < pers->nskip; i++) {
+		if (strncmp(pers->skip[i], name, NAME_LEN - 1))
+			continue;
+		pr_emerg("skip %s, it hung before\n", name);
+		return -ENODEV;
+	}
+
+	raw_spin_lock_irqsave(&slot_lock, flags);
+	for (i = 0; i < NR_SLOTS && slots[i].task; i++)
+		;
+	if (i < NR_SLOTS) {
+		strlcpy(slots[i].dev, name, NAME_LEN);
+		strlcpy(slots[i].drv, drv->name, NAME_LEN);
+		slots[i].seq = ++probe_seq;
+		slots[i].start = local_clock();
+		slots[i].task = current;
+	}
+	raw_spin_unlock_irqrestore(&slot_lock, flags);
+	return i;
+}
+
+void hang_trace_probe_end(int slot)
+{
+	unsigned long flags;
+
+	if (slot < 0 || slot >= NR_SLOTS)
+		return;
+
+	raw_spin_lock_irqsave(&slot_lock, flags);
+	slots[slot].task = NULL;
+	raw_spin_unlock_irqrestore(&slot_lock, flags);
+
+	/* It was only slow */
+	if (READ_ONCE(shown_slot) == slot && READ_ONCE(shown_cpu) < 0) {
+		if (pers)
+			pers->culprit[0] = 0;
+		shown_slot = -1;
+		simplefb_release();
+	}
+}
+
+void hang_trace_initcall(initcall_t fn)
+{
+	cur_initcall = fn;
+	if (pers)
+		snprintf(pers->initcall, NAME_LEN, "%ps", fn);
+}
+
+/* Without locks, unlike find_vm_area() */
+static u64 ht_phys(unsigned long addr)
+{
+	pgd_t *pgd;
+	p4d_t *p4d;
+	pud_t *pud;
+	pmd_t *pmd;
+	pte_t *pte;
+
+	if (!is_vmalloc_addr((void *)addr) &&
+	    !(addr >= FIXADDR_START && addr < FIXADDR_TOP))
+		return 0;
+
+	pgd = pgd_offset_k(addr);
+	if (pgd_none(READ_ONCE(*pgd)))
+		return 0;
+	p4d = p4d_offset(pgd, addr);
+	if (p4d_none(READ_ONCE(*p4d)))
+		return 0;
+	pud = pud_offset(p4d, addr);
+	if (pud_none(READ_ONCE(*pud)))
+		return 0;
+	if (pud_sect(READ_ONCE(*pud)))
+		return pud_page_paddr(READ_ONCE(*pud)) + (addr & ~PUD_MASK);
+	pmd = pmd_offset(pud, addr);
+	if (pmd_none(READ_ONCE(*pmd)))
+		return 0;
+	if (pmd_sect(READ_ONCE(*pmd)))
+		return pmd_page_paddr(READ_ONCE(*pmd)) + (addr & ~PMD_MASK);
+	pte = pte_offset_kernel(pmd, addr);
+	if (!pte_valid(READ_ONCE(*pte)))
+		return 0;
+	return __pte_to_phys(READ_ONCE(*pte)) + (addr & ~PAGE_MASK);
+}
+
+#define P(fmt, ...) \
+	(len += scnprintf(report + len, REPORT_LEN - len, fmt, ##__VA_ARGS__))
+
+static size_t ht_print_task(size_t len, struct task_struct *task)
+{
+	char comm[TASK_COMM_LEN] = "?";
+
+	copy_from_kernel_nofault(comm, task->comm, sizeof(comm) - 1);
+	P("%s\n", comm);
+	return len;
+}
+
+static size_t ht_print_frames(size_t len, unsigned long fp, int max)
+{
+	unsigned long rec[2];
+
+	while (max-- && fp && !(fp & 15)) {
+		if (copy_from_kernel_nofault(rec, (void *)fp, sizeof(rec)))
+			break;
+		if (!__kernel_text_address(rec[1]))
+			break;
+		P("    %pS\n", (void *)rec[1]);
+		if (rec[0] <= fp)
+			break;
+		fp = rec[0];
+	}
+	return len;
+}
+
+static size_t ht_print_cpu(size_t len, int cpu, u64 now)
+{
+	static const char * const types[] = { "-", "READ", "WRITE", "SMC" };
+	struct ht_cpu *c = &cpus[cpu];
+	unsigned int i;
+
+	P("\nCPU %d no tick for %llu ms, last accesses:\n", cpu,
+	  div_u64(now - c->beat, NSEC_PER_MSEC));
+	for (i = 0; i < NR_ACCESS; i++) {
+		struct ht_access *a = &c->acc[(c->idx - i) % NR_ACCESS];
+
+		if (a->type == ACC_NONE || a->type > ACC_SMC)
+			continue;
+		P(" %s %s 0x%08llx  %llu ms ago\n",
+		  i == 0 && !a->done && a->type != ACC_WRITE ?
+		  ">> STUCK" : "  ", types[a->type],
+		  a->type == ACC_SMC ? (u64)a->addr : ht_phys(a->addr),
+		  div_u64(now - a->time, NSEC_PER_MSEC));
+		if (i == 0) {
+			P("  task ");
+			len = ht_print_task(len, a->task);
+			len = ht_print_frames(len, a->fp, 12);
+		}
+	}
+	return len;
+}
+
+static void ht_report(int cpu, int slot, u64 now)
+{
+	size_t len = 0;
+	int i;
+
+	P("=== SURYA DIAG 2: HANG === please take a photo of this\n");
+	P("boot %u, time %llu ms, initcall %ps%s\n",
+	  pers ? pers->boots : 0, div_u64(now, NSEC_PER_MSEC), cur_initcall,
+	  system_state >= SYSTEM_RUNNING ? " (all done)" : "");
+	P("culprit: %s (%s)\n", slot >= 0 ? slots[slot].dev : "no probe",
+	  slot >= 0 ? slots[slot].drv : "-");
+
+	if (cpu >= 0)
+		len = ht_print_cpu(len, cpu, now);
+	for_each_online_cpu(i)
+		if (i != cpu && now > cpus[i].beat &&
+		    now - cpus[i].beat > CPU_HUNG_NS && !idle_cpu(i))
+			len = ht_print_cpu(len, i, now);
+
+	P("\nprobes in progress:\n");
+	for (i = 0; i < NR_SLOTS; i++) {
+		struct task_struct *task = READ_ONCE(slots[i].task);
+
+		if (!task)
+			continue;
+		P(" #%u %s (%s) %llu ms, cpu %d state %ld at %ps\n",
+		  slots[i].seq, slots[i].dev, slots[i].drv,
+		  div_u64(now - slots[i].start, NSEC_PER_MSEC),
+		  task_cpu(task), READ_ONCE(task->state),
+		  (void *)(task->on_cpu ? 0 : get_wchan(task)));
+	}
+
+	P("\nskipped in this boot:");
+	for (i = 0; pers && i < pers->nskip; i++)
+		P(" %s", pers->skip[i]);
+	P("\n=== END, the phone resets by itself, let it ===\n");
+
+	if (pers) {
+		memcpy(pers->report, report, REPORT_LEN);
+		if (slot >= 0)
+			memcpy(pers->culprit, slots[slot].dev, NAME_LEN);
+		/* push it out of the write buffer before the reset */
+		wmb();
+	}
+	simplefb_show(report);
+}
+
+/* The innermost probe on the CPU, or the innermost running one */
+static int ht_find_slot(int cpu, u64 now, u64 min_age)
+{
+	struct task_struct *task;
+	int i, best = -1;
+
+	for (i = 0; i < NR_SLOTS; i++) {
+		task = READ_ONCE(slots[i].task);
+		if (!task || now < slots[i].start ||
+		    now - slots[i].start < min_age)
+			continue;
+		if (cpu >= 0 && (task_cpu(task) != cpu || !task->on_cpu))
+			continue;
+		if (best < 0 || slots[i].seq > slots[best].seq)
+			best = i;
+	}
+	return best;
+}
+
+/*
+ * Several CPUs can stop at once when they wait for the one that is stuck. A
+ * read or SMC that never returned is the best sign for the stuck one.
+ */
+static int ht_rank(int cpu)
+{
+	struct ht_cpu *c = &cpus[cpu];
+	struct ht_access *a = &c->acc[c->idx % NR_ACCESS];
+
+	if (a->done || a->type == ACC_NONE)
+		return 0;
+	return a->type == ACC_WRITE ? 1 : 2;
+}
+
+static void ht_check(int self, u64 now)
+{
+	int cpu, slot, hung = -1;
+	u32 i;
+
+	if (READ_ONCE(frozen))
+		return;
+
+	for_each_online_cpu(cpu) {
+		if (cpu == self || !cpus[cpu].beat || now < cpus[cpu].beat ||
+		    now - cpus[cpu].beat < CPU_HUNG_NS || idle_cpu(cpu))
+			continue;
+		if (hung < 0 || ht_rank(cpu) > ht_rank(hung))
+			hung = cpu;
+	}
+
+	if (hung >= 0) {
+		slot = ht_find_slot(hung, now, 0);
+		if (shown_cpu == hung && shown_slot == slot)
+			return;
+	} else {
+		if (shown_cpu >= 0) {
+			/* back again */
+			shown_cpu = -1;
+			shown_slot = -1;
+			if (pers)
+				pers->culprit[0] = 0;
+			simplefb_release();
+		}
+		slot = ht_find_slot(-1, now, PROBE_SLOW_NS);
+		if (slot >= 0 && shown_seq == slots[slot].seq)
+			return;
+	}
+
+	if (hung >= 0 || slot >= 0) {
+		shown_cpu = hung;
+		shown_slot = slot;
+		shown_seq = slot >= 0 ? slots[slot].seq : 0;
+		ht_report(hung, slot, now);
+		return;
+	}
+
+	if (now < next_status)
+		return;
+	next_status = now + 10 * NSEC_PER_SEC;
+	pr_emerg("boot %u alive, initcall %ps%s, %u skipped\n",
+		 pers ? pers->boots : 0, cur_initcall,
+		 system_state >= SYSTEM_RUNNING ? " (all done)" : "",
+		 pers ? pers->nskip : 0);
+	for (i = 0; pers && i < pers->nskip; i++)
+		pr_emerg("  skipped: %s\n", pers->skip[i]);
+}
+
+/* True when there is a report on the screen, and keeps it there. */
+bool hang_trace_freeze(void)
+{
+	if (READ_ONCE(shown_cpu) < 0 && READ_ONCE(shown_slot) < 0)
+		return false;
+	WRITE_ONCE(frozen, true);
+	return true;
+}
+
+static enum hrtimer_restart ht_tick(struct hrtimer *timer)
+{
+	int cpu = smp_processor_id();
+	u64 now = local_clock();
+
+	cpus[cpu].beat = now;
+	if (raw_spin_trylock(&report_lock)) {
+		ht_check(cpu, now);
+		raw_spin_unlock(&report_lock);
+	}
+	hrtimer_forward_now(timer, ns_to_ktime(TICK_NS));
+	return HRTIMER_RESTART;
+}
+
+static int ht_cpu_online(unsigned int cpu)
+{
+	struct hrtimer *timer = this_cpu_ptr(&ht_timer);
+
+	cpus[cpu].beat = local_clock();
+	hrtimer_init(timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL_PINNED);
+	timer->function = ht_tick;
+	hrtimer_start(timer, ns_to_ktime(TICK_NS), HRTIMER_MODE_REL_PINNED);
+	return 0;
+}
+
+static int ht_cpu_offline(unsigned int cpu)
+{
+	hrtimer_cancel(this_cpu_ptr(&ht_timer));
+	cpus[cpu].beat = 0;
+	return 0;
+}
+
+static int __init ht_start(void)
+{
+	int ret;
+
+	ret = cpuhp_setup_state(CPUHP_AP_ONLINE_DYN, "hang_trace:online",
+				ht_cpu_online, ht_cpu_offline);
+	return ret < 0 ? ret : 0;
+}
+core_initcall(ht_start);
+
+/* Uncached like ramoops, a reset by the watchdog does not write caches back */
+static void __init *ht_map(phys_addr_t base, size_t size)
+{
+	unsigned int i, n = PAGE_ALIGN(size) >> PAGE_SHIFT;
+	struct page **pages;
+	void *virt;
+
+	if (!pfn_valid(__phys_to_pfn(base)))
+		return (void __force *)ioremap_wc(base, size);
+
+	pages = kmalloc_array(n, sizeof(*pages), GFP_KERNEL);
+	if (!pages)
+		return NULL;
+	for (i = 0; i < n; i++)
+		pages[i] = pfn_to_page(__phys_to_pfn(base) + i);
+	virt = vmap(pages, n, VM_MAP, pgprot_writecombine(PAGE_KERNEL));
+	kfree(pages);
+	return virt;
+}
+
+static int __init ht_init(void)
+{
+	struct ht_persist *p;
+	u32 i;
+
+	p = ht_map(CONFIG_HANG_TRACE_BASE, sizeof(*p));
+	if (!p)
+		return 0;
+
+	if (p->magic != HT_MAGIC || p->nskip > NR_SKIP) {
+		pr_emerg("no record of an earlier boot\n");
+		memset(p, 0, sizeof(*p));
+		p->magic = HT_MAGIC;
+	}
+	p->boots++;
+	p->culprit[NAME_LEN - 1] = 0;
+	p->initcall[NAME_LEN - 1] = 0;
+	p->report[REPORT_LEN - 1] = 0;
+	for (i = 0; i < p->nskip; i++)
+		p->skip[i][NAME_LEN - 1] = 0;
+
+	if (p->culprit[0]) {
+		strlcpy(prev_culprit, p->culprit, NAME_LEN);
+		pr_emerg("last boot hung in %s\n", prev_culprit);
+		/* A second chance to take the photo */
+		memcpy(report, p->report, REPORT_LEN);
+		simplefb_show(report);
+		mdelay(10000);
+		simplefb_release();
+		if (p->nskip < NR_SKIP)
+			strlcpy(p->skip[p->nskip++], prev_culprit, NAME_LEN);
+		p->culprit[0] = 0;
+	} else if (p->boots > 1) {
+		pr_emerg("last boot ended in initcall %s, no hang seen\n",
+			 p->initcall);
+	}
+	for (i = 0; i < p->nskip; i++)
+		pr_emerg("will skip %s\n", p->skip[i]);
+	pers = p;
+	return 0;
+}
+early_initcall(ht_init);
+
+/*
+ * hang_trace.test=1 makes a probe hang like a stalled read does, to check the
+ * report and the skipping without the hardware.
+ */
+static bool test;
+module_param(test, bool, 0444);
+
+static int ht_test_probe(struct platform_device *pdev)
+{
+	unsigned long flags;
+
+	pr_emerg("test: this CPU hangs now\n");
+	local_irq_save(flags);
+	hang_trace_mmio_read((void __iomem *)pers);
+	while (1)
+		cpu_relax();
+	return 0;
+}
+
+static struct platform_driver ht_test_driver = {
+	.probe = ht_test_probe,
+	.driver = {
+		.name = "hang-trace-test",
+	},
+};
+
+static int __init ht_test_init(void)
+{
+	if (!test)
+		return 0;
+	platform_device_register_simple("hang-trace-test", -1, NULL, 0);
+	return platform_driver_register(&ht_test_driver);
+}
+late_initcall(ht_test_init);
