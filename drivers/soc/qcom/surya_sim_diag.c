@@ -4,8 +4,11 @@
  *
  * The modem drives the SIM pins and their supplies without any help of the
  * kernel, so a SIM that is not detected leaves nothing in the log. Watch the
- * pins and the regulators and log the changes. This driver only reads. For
- * debugging only.
+ * pins and the regulators and log the changes. For debugging only.
+ *
+ * The driver only reads, with one exception: when the modem is up it turns on
+ * the pull-up of the card detection pins for a few seconds. A pin that stays
+ * low is tied to ground, a pin that goes high was floating.
  */
 #define pr_fmt(fmt) "sim_diag: " fmt
 
@@ -31,28 +34,35 @@
 
 /* Fields of the control register: pull, function and output enable */
 #define CTL_PULL(v)	((v) & 0x3)
+#define PULL_UP		3
 #define CTL_FUNC(v)	(((v) >> 2) & 0xf)
 #define CTL_OE(v)	(((v) >> 9) & 0x1)
 
 /* LDO4 and LDO5 of the PM6150L feed the pads and the cards of SIM 1 and 2 */
+#define PM6150_SID	1
+#define PM6150_LDOS	19
 #define PM6150L_SID	5
+#define PM6150L_LDOS	11
 #define LDO_BASE(n)	(0x4000 + ((n) - 1) * 0x100)
 #define LDO_STATUS	0x08
 #define LDO_VSET	0x40
 #define LDO_ENABLE	0x46
 
+#define FAST_S		120	/* poll every 1 to 2 ms until then */
 #define POLL_MS		20
-#define LDO_EVERY	10	/* polls */
+#define LDO_EVERY	5	/* polls */
 #define SUMMARY_S	60
+#define PULL_ON_S	90
+#define PULL_OFF_S	100
 #define STOP_S		1800
-#define MAX_LINES	200
+#define MAX_LINES	300
 
 struct sim_slot {
 	const char *name;
 	u8 data, clk, reset, present;	/* index from FIRST_PIN */
 	u8 ldo;
 	/* number of changes seen */
-	u32 n_data, n_clk, n_reset, n_present, n_ldo;
+	u32 n_data, n_clk, n_reset, n_present, n_ldo, n_ldo_on;
 	int status, enable, mv;
 };
 
@@ -66,8 +76,9 @@ static struct regmap *pmic;
 static u32 ctl[NR_PINS];
 static u8 level[NR_PINS];
 static int lines;
+static u32 pull_test;	/* pins that have the pull-up of the test */
 
-static struct regmap *find_pmic(void)
+static struct regmap *find_pmic(u32 want)
 {
 	struct device_node *np, *child;
 	struct platform_device *pdev;
@@ -76,7 +87,7 @@ static struct regmap *find_pmic(void)
 
 	/* The regmap belongs to the parent of the functions of the PMIC */
 	for_each_compatible_node(np, NULL, "qcom,spmi-pmic") {
-		if (of_property_read_u32(np, "reg", &sid) || sid != PM6150L_SID)
+		if (of_property_read_u32(np, "reg", &sid) || sid != want)
 			continue;
 		for_each_available_child_of_node(np, child) {
 			pdev = of_find_device_by_node(child);
@@ -111,7 +122,7 @@ static void read_ldo(struct sim_slot *s, int *status, int *enable, int *mv)
 
 static void show_slot(const char *why, struct sim_slot *s)
 {
-	pr_info("%s %s: present=%d/f%d/p%d reset=%d/f%d/oe%d data=%d/f%d clk=%d/f%d ldo%dc: status=%d enable=%d %dmV, changes: present %u reset %u data %u clk %u ldo %u\n",
+	pr_info("%s %s: present=%d/f%d/p%d reset=%d/f%d/oe%d data=%d/f%d clk=%d/f%d ldo%dc: status=%d enable=%d %dmV, changes: present %u reset %u data %u clk %u ldo %u on %u, ctl %x %x %x %x\n",
 		why, s->name,
 		level[s->present], CTL_FUNC(ctl[s->present]),
 		CTL_PULL(ctl[s->present]),
@@ -120,7 +131,9 @@ static void show_slot(const char *why, struct sim_slot *s)
 		level[s->data], CTL_FUNC(ctl[s->data]),
 		level[s->clk], CTL_FUNC(ctl[s->clk]),
 		s->ldo, s->status, s->enable, s->mv,
-		s->n_present, s->n_reset, s->n_data, s->n_clk, s->n_ldo);
+		s->n_present, s->n_reset, s->n_data, s->n_clk, s->n_ldo,
+		s->n_ldo_on, ctl[s->present], ctl[s->reset], ctl[s->data],
+		ctl[s->clk]);
 }
 
 static void show_all(const char *why)
@@ -129,8 +142,8 @@ static void show_all(const char *why)
 
 	for (i = 0; i < ARRAY_SIZE(slots); i++)
 		show_slot(why, &slots[i]);
-	pr_info("%s battery alarm: %d/f%d/p%d\n", why, level[PIN_BATT],
-		CTL_FUNC(ctl[PIN_BATT]), CTL_PULL(ctl[PIN_BATT]));
+	pr_info("%s battery alarm: %d ctl %x\n", why, level[PIN_BATT],
+		ctl[PIN_BATT]);
 }
 
 static void check_slot(struct sim_slot *s, const u32 *new_ctl,
@@ -143,6 +156,7 @@ static void check_slot(struct sim_slot *s, const u32 *new_ctl,
 		read_ldo(s, &status, &enable, &mv);
 	if (status != s->status || enable != s->enable || mv != s->mv) {
 		s->n_ldo++;
+		s->n_ldo_on += enable != s->enable && enable > 0;
 		changed = true;
 	}
 	if (new_level[s->present] != level[s->present]) {
@@ -191,15 +205,90 @@ static void read_pins(u32 *c, u8 *l)
 	}
 }
 
+/* Which LDOs are on, and at which voltage */
+static void show_rails(char name, struct regmap *map, int count)
+{
+	char buf[256];
+	int i, len = 0;
+
+	if (!map) {
+		pr_info("rails %c: no access\n", name);
+		return;
+	}
+	for (i = 1; i <= count; i++) {
+		unsigned int en;
+		u8 vset[2];
+
+		if (regmap_read(map, LDO_BASE(i) + LDO_ENABLE, &en) ||
+		    regmap_bulk_read(map, LDO_BASE(i) + LDO_VSET, vset, 2))
+			continue;
+		if (en & 0x80)
+			len += scnprintf(buf + len, sizeof(buf) - len,
+					 " L%d%c=%d", i, name,
+					 vset[0] | vset[1] << 8);
+	}
+	pr_info("rails %c on:%s\n", name, len ? buf : " none");
+}
+
+static void set_pull(int pin, u32 pull)
+{
+	void __iomem *reg = pins + pin * 0x1000;
+
+	writel_relaxed((readl_relaxed(reg) & ~0x3) | pull, reg);
+	/* The write has to arrive before the delay of the caller */
+	readl_relaxed(reg);
+}
+
+static void start_pull_test(void)
+{
+	int i, pin;
+
+	for (i = 0; i < ARRAY_SIZE(slots); i++) {
+		pin = slots[i].present;
+		if (CTL_PULL(readl_relaxed(pins + pin * 0x1000)))
+			continue;
+		set_pull(pin, PULL_UP);
+		pull_test |= BIT(pin);
+	}
+	msleep(20);
+	for (i = 0; i < ARRAY_SIZE(slots); i++) {
+		pin = slots[i].present;
+		pr_info("pull-up test %s: %s present=%d ctl %x\n",
+			slots[i].name,
+			pull_test & BIT(pin) ? "on" : "skipped",
+			readl_relaxed(pins + pin * 0x1000 + 4) & 1,
+			readl_relaxed(pins + pin * 0x1000));
+	}
+}
+
+static void stop_pull_test(void)
+{
+	int i, pin;
+
+	for (i = 0; i < ARRAY_SIZE(slots); i++) {
+		pin = slots[i].present;
+		/* Leave it alone if the modem has changed it */
+		if (pull_test & BIT(pin) &&
+		    CTL_PULL(readl_relaxed(pins + pin * 0x1000)) == PULL_UP)
+			set_pull(pin, 0);
+	}
+	pull_test = 0;
+	pr_info("pull-up test done\n");
+}
+
 static int sim_diag_thread(void *unused)
 {
-	time64_t start = ktime_get_seconds(), next = start + SUMMARY_S, now;
+	time64_t start = ktime_get_seconds(), next = start + SUMMARY_S;
+	time64_t now = start;
+	bool pull_on = false, pull_off = false;
+	struct regmap *pm6150;
 	u32 new_ctl[NR_PINS];
 	u8 new_level[NR_PINS];
 	unsigned int n = 0;
 	int i;
 
-	pmic = find_pmic();
+	pm6150 = find_pmic(PM6150_SID);
+	pmic = find_pmic(PM6150L_SID);
 	if (!pmic)
 		pr_err("no PM6150L, the regulators are not shown\n");
 
@@ -208,9 +297,14 @@ static int sim_diag_thread(void *unused)
 		read_ldo(&slots[i], &slots[i].status, &slots[i].enable,
 			 &slots[i].mv);
 	show_all("start");
+	show_rails('A', pm6150, PM6150_LDOS);
+	show_rails('C', pmic, PM6150L_LDOS);
 
 	do {
-		msleep(POLL_MS);
+		if (now < start + FAST_S)
+			usleep_range(1000, 2000);
+		else
+			msleep(POLL_MS);
 		read_pins(new_ctl, new_level);
 		for (i = 0; i < ARRAY_SIZE(slots); i++)
 			check_slot(&slots[i], new_ctl, new_level,
@@ -220,10 +314,8 @@ static int sim_diag_thread(void *unused)
 		if ((new_level[PIN_BATT] != level[PIN_BATT] ||
 		     new_ctl[PIN_BATT] != ctl[PIN_BATT]) && lines < MAX_LINES) {
 			lines++;
-			pr_info("change battery alarm: %d/f%d/p%d\n",
-				new_level[PIN_BATT],
-				CTL_FUNC(new_ctl[PIN_BATT]),
-				CTL_PULL(new_ctl[PIN_BATT]));
+			pr_info("change battery alarm: %d ctl %x\n",
+				new_level[PIN_BATT], new_ctl[PIN_BATT]);
 		}
 		level[PIN_BATT] = new_level[PIN_BATT];
 		ctl[PIN_BATT] = new_ctl[PIN_BATT];
@@ -232,6 +324,16 @@ static int sim_diag_thread(void *unused)
 		if (now >= next) {
 			next = now + SUMMARY_S;
 			show_all("summary");
+			show_rails('A', pm6150, PM6150_LDOS);
+			show_rails('C', pmic, PM6150L_LDOS);
+		}
+		if (!pull_on && now >= start + PULL_ON_S) {
+			pull_on = true;
+			start_pull_test();
+		}
+		if (!pull_off && now >= start + PULL_OFF_S) {
+			pull_off = true;
+			stop_pull_test();
 		}
 	} while (now < start + STOP_S);
 
