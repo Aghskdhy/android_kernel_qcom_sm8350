@@ -973,6 +973,12 @@ static void subsystem_restart_wq_func(struct work_struct *work)
 		return;
 	}
 
+	/* A crash during the last restart has not set these */
+	spin_lock_irqsave(&track->s_lock, flags);
+	track->p_state = SUBSYS_CRASHED;
+	__pm_stay_awake(dev->ssr_wlock);
+	spin_unlock_irqrestore(&track->s_lock, flags);
+
 	/*
 	 * It's necessary to take the registration lock because the subsystem
 	 * list in the SoC restart order will be traversed and it shouldn't be
@@ -1046,7 +1052,12 @@ static void __subsystem_restart_dev(struct subsys_device *dev)
 			__pm_stay_awake(dev->ssr_wlock);
 			queue_work(ssr_wq, &dev->work);
 		} else {
-			panic("Subsystem %s crashed during SSR!", name);
+			/*
+			 * The subsystem is up again, but its users have not
+			 * all been told yet. Restart once more after that.
+			 */
+			pr_err("Subsystem %s crashed during SSR!\n", name);
+			queue_work(ssr_wq, &dev->work);
 		}
 	} else
 		WARN(dev->track.state == SUBSYS_OFFLINE,
