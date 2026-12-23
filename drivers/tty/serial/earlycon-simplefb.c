@@ -9,12 +9,14 @@
 
 #include <linux/console.h>
 #include <linux/delay.h>
+#include <linux/earlycon_simplefb.h>
 #include <linux/font.h>
 #include <linux/hang_trace.h>
 #include <linux/init.h>
 #include <linux/io.h>
 #include <linux/memblock.h>
 #include <linux/moduleparam.h>
+#include <linux/rcupdate.h>
 #include <linux/serial_core.h>
 #include <linux/string.h>
 
@@ -35,6 +37,8 @@ static unsigned int row, col, rows, cols;
 static void *fb_virt;
 static struct console *fb_con;
 static bool fb_held;
+/* The memory belongs to somebody else now, never touch it again */
+static bool fb_stopped;
 
 /*
  * A reset by the secure world gives no time to read the last line, so hold
@@ -50,6 +54,8 @@ early_param("earlycon_line_delay", simplefb_line_delay);
 
 static __ref u32 *fb_map(unsigned int y)
 {
+	if (READ_ONCE(fb_stopped))
+		return NULL;
 	if (fb_virt)
 		return fb_virt + y * FB_STRIDE;
 	return early_memremap_prot(fb_base + y * FB_STRIDE, FB_STRIDE,
@@ -135,8 +141,19 @@ static void fb_puts(const char *s, unsigned int num)
 
 static void simplefb_write(struct console *con, const char *s, unsigned int num)
 {
-	if (!READ_ONCE(fb_held))
+	if (!READ_ONCE(fb_held) && !READ_ONCE(fb_stopped))
 		fb_puts(s, num);
+}
+
+/*
+ * The display driver gives the splash memory back to the system with its first
+ * own frame. Everything is drawn with interrupts off, so nobody is in the
+ * middle of a line after the grace period.
+ */
+void simplefb_stop(void)
+{
+	WRITE_ONCE(fb_stopped, true);
+	synchronize_rcu();
 }
 
 #ifdef CONFIG_HANG_TRACE
@@ -148,7 +165,7 @@ void simplefb_show(const char *text)
 {
 	unsigned int r, delay = line_delay;
 
-	if (!fb_virt)
+	if (!fb_virt || READ_ONCE(fb_stopped))
 		return;
 	WRITE_ONCE(fb_held, true);
 	line_delay = 0;
