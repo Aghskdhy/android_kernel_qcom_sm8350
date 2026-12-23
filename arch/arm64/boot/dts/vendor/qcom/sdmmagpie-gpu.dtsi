@@ -9,6 +9,7 @@
 	pil_gpu: qcom,kgsl-hyp {
 		compatible = "qcom,pil-tz-generic";
 		qcom,pas-id = <13>;
+		qcom,subsys-id = <6>;
 		qcom,firmware-name = "a615_zap";
 		memory-region = <&pil_gpu_mem>;
 	};

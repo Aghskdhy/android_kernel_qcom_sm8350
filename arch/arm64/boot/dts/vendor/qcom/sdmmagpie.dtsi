@@ -1460,6 +1460,7 @@
 		qcom,smem-id = <423>;
 		qcom,sysmon-id = <1>;
 		qcom,ssctl-instance-id = <0x14>;
+		qcom,subsys-id = <0>;
 		qcom,firmware-name = "adsp";
 		memory-region = <&pil_adsp_mem>;
 		qcom,signal-aop;
@@ -1505,6 +1506,7 @@
 		qcom,smem-id = <601>;
 		qcom,sysmon-id = <7>;
 		qcom,ssctl-instance-id = <0x17>;
+		qcom,subsys-id = <1>;
 		qcom,firmware-name = "cdsp";
 		memory-region = <&pil_cdsp_mem>;
 		qcom,signal-aop;
@@ -1545,6 +1547,7 @@
 		qcom,vdd_mss-uV-uA = <RPMH_REGULATOR_LEVEL_TURBO 100000>;
 		qcom,proxy-reg-names = "vdd_cx", "vdd_mss";
 
+		qcom,subsys-id = <2>;
 		qcom,firmware-name = "modem";
 		memory-region = <&pil_modem_mem>;
 		qcom,proxy-timeout-ms = <10000>;
