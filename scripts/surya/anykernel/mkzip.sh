@@ -3,7 +3,7 @@
 #
 # Pack a surya build as AnyKernel3 zips.
 # Usage: mkzip.sh <build output dir> <AnyKernel3 checkout> <destination dir> [diag]
-# With "diag" only the diagnostic zips are made, for a build that was configured
+# With "diag" only the diagnostic zip is made, for a build that was configured
 # with surya_diag.config.
 set -e
 
@@ -41,8 +41,7 @@ diag=0
 grep -q '^CONFIG_SERIAL_EARLYCON_SIMPLEFB=y' "$out/.config" && diag=1
 if [ "$4" ]; then
 	[ $diag = 1 ] || { echo "not a surya_diag.config build"; exit 1; }
-	pack diag17 "(DIAGNOSTIC 17)" 1
-	pack diag17-120hz "(DIAGNOSTIC 17, 120 HZ)" 1 1
+	pack diag18 "(DIAGNOSTIC 18)" 1
 else
 	[ $diag = 0 ] || { echo "this is a surya_diag.config build"; exit 1; }
 	pack trial "(TRIAL)" 1

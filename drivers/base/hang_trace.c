@@ -382,7 +382,7 @@ static void ht_report(int cpu, int slot, u64 now)
 	size_t len = 0;
 	int i;
 
-	P("=== SURYA DIAG 17: HANG === please take a photo of this\n");
+	P("=== SURYA DIAG 18: HANG === please take a photo of this\n");
 	P("boot %u, time %llu ms, initcall %ps%s\n",
 	  st.boots, div_u64(now, NSEC_PER_MSEC), cur_initcall,
 	  system_state >= SYSTEM_RUNNING ? " (all done)" : "");
