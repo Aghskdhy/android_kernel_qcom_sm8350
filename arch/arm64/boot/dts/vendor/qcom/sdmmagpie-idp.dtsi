@@ -297,3 +297,25 @@
 	qcom,platform-te-gpio = <&tlmm 10 0>;
 	qcom,platform-reset-gpio = <&pm6150l_gpios 9 0>;
 };
+
+&qupv3_se0_spi {
+	status = "ok";
+
+	touchscreen@0 {
+		compatible = "novatek,NVT-ts-spi";
+		reg = <0>;
+		spi-max-frequency = <8000000>;
+
+		touch_vddio-supply = <&L18A>;
+		touch_lab-supply = <&lcdb_ldo_vreg>;
+		touch_ibb-supply = <&lcdb_ncp_vreg>;
+
+		novatek,reset-gpio = <&tlmm 8 0x00>;
+		novatek,irq-gpio = <&tlmm 9 0x2001>;
+		novatek,swrst-n8-addr = <0x03F0FE>;
+		novatek,spi-rd-fast-addr = <0x03F310>;
+
+		panel = <&dsi_nt36672c_huaxing_fhd_video>,
+			<&dsi_nt36672c_tianma_fhd_video>;
+	};
+};
