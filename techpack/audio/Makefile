@@ -33,6 +33,9 @@ endif
 ifeq ($(CONFIG_ARCH_SM6150), y)
 include $(srctree)/techpack/audio/config/sm6150auto.conf
 endif
+ifeq ($(CONFIG_ARCH_SDMMAGPIE), y)
+include $(srctree)/techpack/audio/config/sdmmagpieauto.conf
+endif
 endif
 # Use USERINCLUDE when you must reference the UAPI directories only.
 USERINCLUDE     += \
@@ -85,6 +88,10 @@ endif
 ifeq ($(CONFIG_ARCH_SM6150), y)
 LINUXINCLUDE    += \
                 -include $(srctree)/techpack/audio/config/sm6150autoconf.h
+endif
+ifeq ($(CONFIG_ARCH_SDMMAGPIE), y)
+LINUXINCLUDE    += \
+                -include $(srctree)/techpack/audio/config/sdmmagpieautoconf.h
 endif
 obj-y += soc/
 obj-y += dsp/
