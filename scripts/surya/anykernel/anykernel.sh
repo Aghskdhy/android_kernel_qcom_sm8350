@@ -36,6 +36,7 @@ PATCH_VBMETA_FLAG=auto;
 # are left alone, and the ramdisk is kept as is.
 
 TRIAL=@TRIAL@;
+NOPREEMPT=@NOPREEMPT@;
 DTBO=$BYNAME/dtbo;
 BACKUPS="/external_sd/surya-kernel-backup /sdcard1/surya-kernel-backup /sdcard/surya-kernel-backup /cache/surya-kernel-backup";
 
@@ -103,6 +104,13 @@ if [ "$TRIAL" == 1 ]; then
   ui_print " " "TRIAL: changes to /data are dropped at every reboot.";
 else
   patch_cmdline "f2fs.discard_writes" "";
+fi;
+
+if [ "$NOPREEMPT" == 1 ]; then
+  patch_cmdline "msm_kgsl.nopreempt" "msm_kgsl.nopreempt=1";
+  ui_print " " "GPU preemption is turned off.";
+else
+  patch_cmdline "msm_kgsl.nopreempt" "";
 fi;
 
 flash_boot;

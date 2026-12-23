@@ -3,7 +3,7 @@
 #
 # Pack a surya build as AnyKernel3 zips.
 # Usage: mkzip.sh <build output dir> <AnyKernel3 checkout> <destination dir> [diag]
-# With "diag" only the diagnostic zip is made, for a build that was configured
+# With "diag" only the diagnostic zips are made, for a build that was configured
 # with surya_diag.config.
 set -e
 
@@ -26,10 +26,11 @@ cp "$boot/Image.gz" "$tmp/base"
 cp "$dts/sdmmagpie.dtb" "$tmp/base/dtb"
 python3 "$here/mkdtbo.py" "$tmp/base/dtbo.img" "$dts/sdmmagpie-idp-overlay.dtbo"
 
-pack() { # <suffix> <title> <trial>
+pack() { # <suffix> <title> <trial> [nopreempt]
 	local zip="$dest/surya-$ver-$1.zip"
 
-	sed -e "s/@TITLE@/$2/" -e "s/@TRIAL@/$3/" "$here/anykernel.sh" \
+	sed -e "s/@TITLE@/$2/" -e "s/@TRIAL@/$3/" \
+		-e "s/@NOPREEMPT@/${4:-0}/" "$here/anykernel.sh" \
 		> "$tmp/base/anykernel.sh"
 	rm -f "$zip"
 	(cd "$tmp/base" && zip -qr9 "$zip" .)
@@ -40,7 +41,8 @@ diag=0
 grep -q '^CONFIG_SERIAL_EARLYCON_SIMPLEFB=y' "$out/.config" && diag=1
 if [ "$4" ]; then
 	[ $diag = 1 ] || { echo "not a surya_diag.config build"; exit 1; }
-	pack diag7 "(DIAGNOSTIC 7)" 1
+	pack diag8 "(DIAGNOSTIC 8)" 1
+	pack diag8-nopreempt "(DIAGNOSTIC 8, no GPU preemption)" 1 1
 else
 	[ $diag = 0 ] || { echo "this is a surya_diag.config build"; exit 1; }
 	pack trial "(TRIAL)" 1
