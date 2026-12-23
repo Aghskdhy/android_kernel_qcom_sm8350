@@ -1376,14 +1376,23 @@ config SDX_EXT_IPC
 
       If unsure, say N.
 
+config SURYA_SIM_DETECT
+	bool "Pull up the card detection pins of the SIM slots of surya"
+	depends on ARCH_SDMMAGPIE && MSM_SUBSYSTEM_RESTART
+	help
+	  The modem of the POCO X3 NFC sets up the card detection pins of the
+	  SIM slots without a pull-up, and then takes the slots for empty. Turn
+	  the pull-up on whenever the modem has started.
+
+	  If unsure, say N.
+
 config SURYA_SIM_DIAG
 	bool "Log the state of the SIM slots of surya"
 	depends on ARCH_SDMMAGPIE && MFD_SPMI_PMIC
 	help
 	  Watch the pins and the regulators of the SIM slots, which only the
-	  modem controls, and log the changes. Except for a short test of the
-	  pull-up of the card detection pins this only reads. For debugging
-	  only.
+	  modem controls, and log the changes. This does not write to the
+	  hardware. For debugging only.
 
 	  If unsure, say N.
 

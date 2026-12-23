@@ -4,11 +4,8 @@
  *
  * The modem drives the SIM pins and their supplies without any help of the
  * kernel, so a SIM that is not detected leaves nothing in the log. Watch the
- * pins and the regulators and log the changes. For debugging only.
- *
- * The driver only reads, with one exception: when the modem is up it turns on
- * the pull-up of the card detection pins for a few seconds. A pin that stays
- * low is tied to ground, a pin that goes high was floating.
+ * pins and the regulators and log the changes. This driver only reads. For
+ * debugging only.
  */
 #define pr_fmt(fmt) "sim_diag: " fmt
 
@@ -34,7 +31,6 @@
 
 /* Fields of the control register: pull, function and output enable */
 #define CTL_PULL(v)	((v) & 0x3)
-#define PULL_UP		3
 #define CTL_FUNC(v)	(((v) >> 2) & 0xf)
 #define CTL_OE(v)	(((v) >> 9) & 0x1)
 
@@ -48,12 +44,9 @@
 #define LDO_VSET	0x40
 #define LDO_ENABLE	0x46
 
-#define FAST_S		120	/* poll every 1 to 2 ms until then */
 #define POLL_MS		20
 #define LDO_EVERY	5	/* polls */
 #define SUMMARY_S	60
-#define PULL_ON_S	90
-#define PULL_OFF_S	100
 #define STOP_S		1800
 #define MAX_LINES	300
 
@@ -76,7 +69,6 @@ static struct regmap *pmic;
 static u32 ctl[NR_PINS];
 static u8 level[NR_PINS];
 static int lines;
-static u32 pull_test;	/* pins that have the pull-up of the test */
 
 static struct regmap *find_pmic(u32 want)
 {
@@ -230,57 +222,10 @@ static void show_rails(char name, struct regmap *map, int count)
 	pr_info("rails %c on:%s\n", name, len ? buf : " none");
 }
 
-static void set_pull(int pin, u32 pull)
-{
-	void __iomem *reg = pins + pin * 0x1000;
-
-	writel_relaxed((readl_relaxed(reg) & ~0x3) | pull, reg);
-	/* The write has to arrive before the delay of the caller */
-	readl_relaxed(reg);
-}
-
-static void start_pull_test(void)
-{
-	int i, pin;
-
-	for (i = 0; i < ARRAY_SIZE(slots); i++) {
-		pin = slots[i].present;
-		if (CTL_PULL(readl_relaxed(pins + pin * 0x1000)))
-			continue;
-		set_pull(pin, PULL_UP);
-		pull_test |= BIT(pin);
-	}
-	msleep(20);
-	for (i = 0; i < ARRAY_SIZE(slots); i++) {
-		pin = slots[i].present;
-		pr_info("pull-up test %s: %s present=%d ctl %x\n",
-			slots[i].name,
-			pull_test & BIT(pin) ? "on" : "skipped",
-			readl_relaxed(pins + pin * 0x1000 + 4) & 1,
-			readl_relaxed(pins + pin * 0x1000));
-	}
-}
-
-static void stop_pull_test(void)
-{
-	int i, pin;
-
-	for (i = 0; i < ARRAY_SIZE(slots); i++) {
-		pin = slots[i].present;
-		/* Leave it alone if the modem has changed it */
-		if (pull_test & BIT(pin) &&
-		    CTL_PULL(readl_relaxed(pins + pin * 0x1000)) == PULL_UP)
-			set_pull(pin, 0);
-	}
-	pull_test = 0;
-	pr_info("pull-up test done\n");
-}
-
 static int sim_diag_thread(void *unused)
 {
 	time64_t start = ktime_get_seconds(), next = start + SUMMARY_S;
 	time64_t now = start;
-	bool pull_on = false, pull_off = false;
 	struct regmap *pm6150;
 	u32 new_ctl[NR_PINS];
 	u8 new_level[NR_PINS];
@@ -301,22 +246,13 @@ static int sim_diag_thread(void *unused)
 	show_rails('C', pmic, PM6150L_LDOS);
 
 	do {
-		if (now < start + FAST_S)
-			usleep_range(1000, 2000);
-		else
-			msleep(POLL_MS);
+		msleep(POLL_MS);
 		read_pins(new_ctl, new_level);
 		for (i = 0; i < ARRAY_SIZE(slots); i++)
 			check_slot(&slots[i], new_ctl, new_level,
 				   n % LDO_EVERY == 0);
 		n++;
 
-		if ((new_level[PIN_BATT] != level[PIN_BATT] ||
-		     new_ctl[PIN_BATT] != ctl[PIN_BATT]) && lines < MAX_LINES) {
-			lines++;
-			pr_info("change battery alarm: %d ctl %x\n",
-				new_level[PIN_BATT], new_ctl[PIN_BATT]);
-		}
 		level[PIN_BATT] = new_level[PIN_BATT];
 		ctl[PIN_BATT] = new_ctl[PIN_BATT];
 
@@ -326,14 +262,6 @@ static int sim_diag_thread(void *unused)
 			show_all("summary");
 			show_rails('A', pm6150, PM6150_LDOS);
 			show_rails('C', pmic, PM6150L_LDOS);
-		}
-		if (!pull_on && now >= start + PULL_ON_S) {
-			pull_on = true;
-			start_pull_test();
-		}
-		if (!pull_off && now >= start + PULL_OFF_S) {
-			pull_off = true;
-			stop_pull_test();
 		}
 	} while (now < start + STOP_S);
 
