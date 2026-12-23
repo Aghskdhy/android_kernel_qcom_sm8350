@@ -209,9 +209,9 @@ config HANG_TRACE
 config HANG_TRACE_BASE
 	hex "Physical address of the record"
 	depends on HANG_TRACE
-	default 0x9dbf0000
+	default 0x9dbc0000
 	help
-	  64 KiB of reserved memory that keeps its contents over a warm
+	  256 KiB of reserved memory that keeps its contents over a warm
 	  reset. The default is the end of the ramoops region of surya, see
 	  ramoops_parse_dt().
 

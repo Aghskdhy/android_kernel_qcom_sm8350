@@ -688,6 +688,13 @@ static int ramoops_init_prz(const char *name,
 		return err;
 	}
 
+	/*
+	 * A lost bit in the size cuts off the end of the log. Start with a
+	 * full area, then the size does not matter any more.
+	 */
+	if (IS_ENABLED(CONFIG_HANG_TRACE))
+		persistent_ram_fill(*prz);
+
 	*paddr += sz;
 	(*prz)->type = pstore_name_to_type(name);
 

@@ -12,6 +12,10 @@
  * every reset. The memory is without refresh during the reset and some of the
  * bits flip, so there are several copies and every bit is what most of the
  * copies say. A power off clears the list. For debugging only.
+ *
+ * The record also has the end of the kernel log of the last crash, and how
+ * and when the last boot ended. The files of ramoops have only one copy and
+ * can lose the part that matters.
  */
 #define pr_fmt(fmt) "hang_trace: " fmt
 
@@ -25,11 +29,13 @@
 #include <linux/hrtimer.h>
 #include <linux/io.h>
 #include <linux/kernel.h>
+#include <linux/kmsg_dump.h>
 #include <linux/ktime.h>
 #include <linux/mm.h>
 #include <linux/moduleparam.h>
 #include <linux/percpu.h>
 #include <linux/platform_device.h>
+#include <linux/reboot.h>
 #include <linux/sched.h>
 #include <linux/sched/clock.h>
 #include <linux/sched/debug.h>
@@ -42,7 +48,7 @@
 #include <asm/pgtable.h>
 #include <asm/sections.h>
 
-#define HT_MAGIC	0x48545205
+#define HT_MAGIC	0x48545206
 #define NAME_LEN	48
 #define NR_SLOTS	32
 #define NR_SKIP		16
@@ -51,6 +57,7 @@
 #define NR_REPORT	4
 #define STATE_COPIES	15
 #define REPORT_COPIES	3
+#define CRASH_LEN	SZ_32K
 
 #define TICK_NS		NSEC_PER_SEC
 #define CPU_HUNG_NS	(4 * NSEC_PER_SEC)
@@ -62,7 +69,13 @@ struct ht_state {
 	/* reports so far, and the boot that made the last one */
 	u32 nreport;
 	u32 report_boot;
+	/* the boot that made the last crash text */
+	u32 crash_boot;
+	u32 crash_ms;
+	u32 alive_ms;
 	u32 nskip;
+	/* how the boot ended, empty when nobody said so */
+	char end[NAME_LEN];
 	char culprit[NAME_LEN];
 	char initcall[NAME_LEN];
 	char skip[NR_SKIP][NAME_LEN];
@@ -72,6 +85,7 @@ struct ht_persist {
 	struct ht_state state[STATE_COPIES];
 	/* the report number n is in the slot n % NR_REPORT */
 	char report[REPORT_COPIES][NR_REPORT][REPORT_LEN];
+	char crash[REPORT_COPIES][CRASH_LEN];
 };
 
 struct ht_slot {
@@ -111,6 +125,8 @@ static struct ht_state st;
 static u32 cur_report;
 static char report[REPORT_LEN];
 static char old_text[REPORT_LEN] __initdata;
+static char crash_text[CRASH_LEN];
+static bool crashed;
 static char prev_culprit[NAME_LEN];
 static initcall_t cur_initcall;
 static u32 probe_seq;
@@ -348,13 +364,13 @@ static size_t ht_print_cpu(size_t len, int cpu, u64 now)
  * Copy a report to the kernel log, for the console in ramoops. The CPU that
  * hangs may own the console, printk_deferred() does not wait for it.
  */
-static void ht_log(const char *text)
+static void ht_log(const char *tag, const char *text)
 {
 	size_t n;
 
 	while (*text) {
 		n = strcspn(text, "\n");
-		printk_deferred(KERN_EMERG "HT| %.*s\n", (int)n, text);
+		printk_deferred(KERN_EMERG "%s| %.*s\n", tag, (int)n, text);
 		text += n;
 		if (*text)
 			text++;
@@ -366,7 +382,7 @@ static void ht_report(int cpu, int slot, u64 now)
 	size_t len = 0;
 	int i;
 
-	P("=== SURYA DIAG 11: HANG === please take a photo of this\n");
+	P("=== SURYA DIAG 12: HANG === please take a photo of this\n");
 	P("boot %u, time %llu ms, initcall %ps%s\n",
 	  st.boots, div_u64(now, NSEC_PER_MSEC), cur_initcall,
 	  system_state >= SYSTEM_RUNNING ? " (all done)" : "");
@@ -409,7 +425,7 @@ static void ht_report(int cpu, int slot, u64 now)
 		ht_save(&st, offsetof(struct ht_state, initcall));
 	}
 	simplefb_show(report);
-	ht_log(report);
+	ht_log("HT", report);
 }
 
 /* The innermost probe on the CPU, or the innermost running one */
@@ -452,6 +468,9 @@ static void ht_check(int self, u64 now)
 
 	if (READ_ONCE(frozen))
 		return;
+
+	st.alive_ms = div_u64(now, NSEC_PER_MSEC);
+	ht_save(&st.alive_ms, sizeof(st.alive_ms));
 
 	for_each_online_cpu(cpu) {
 		if (cpu == self || !cpus[cpu].beat || now < cpus[cpu].beat ||
@@ -505,6 +524,50 @@ bool hang_trace_freeze(void)
 	WRITE_ONCE(frozen, true);
 	return true;
 }
+
+/* Called with the text of the crash at the end of the log. No locks here. */
+static void ht_dump(struct kmsg_dumper *dumper, enum kmsg_dump_reason reason)
+{
+	size_t len = 0;
+	int i;
+
+	/* An oops is followed by a panic, the first one has the cause */
+	if (!pers || xchg(&crashed, true))
+		return;
+	/* The CPU stops now, that is not a hang */
+	WRITE_ONCE(frozen, true);
+
+	kmsg_dump_get_buffer(dumper, true, crash_text, CRASH_LEN, &len);
+	memset(crash_text + len, 0, CRASH_LEN - len);
+	for (i = 0; i < REPORT_COPIES; i++)
+		memcpy(pers->crash[i], crash_text, CRASH_LEN);
+
+	st.crash_boot = st.boots;
+	st.crash_ms = div_u64(local_clock(), NSEC_PER_MSEC);
+	st.alive_ms = st.crash_ms;
+	snprintf(st.end, NAME_LEN, "%s in %s",
+		 reason == KMSG_DUMP_OOPS ? "oops" : "panic", current->comm);
+	ht_save(&st, offsetof(struct ht_state, culprit));
+}
+
+static struct kmsg_dumper ht_dumper = {
+	.dump = ht_dump,
+	.max_reason = KMSG_DUMP_OOPS,
+};
+
+static int ht_reboot(struct notifier_block *nb, unsigned long event, void *cmd)
+{
+	snprintf(st.end, NAME_LEN, "%s '%s' by %s",
+		 event == SYS_RESTART ? "restart" : "power off",
+		 cmd ? (char *)cmd : "", current->comm);
+	ht_save(st.end, NAME_LEN);
+	return NOTIFY_DONE;
+}
+
+static struct notifier_block ht_reboot_nb = {
+	.notifier_call = ht_reboot,
+	.priority = INT_MAX,
+};
 
 static enum hrtimer_restart ht_tick(struct hrtimer *timer)
 {
@@ -615,7 +678,7 @@ static int __init ht_init(void)
 	bool fresh;
 	u32 i;
 
-	BUILD_BUG_ON(sizeof(*p) > SZ_64K);
+	BUILD_BUG_ON(sizeof(*p) > SZ_256K);
 	p = ht_map(CONFIG_HANG_TRACE_BASE, sizeof(*p));
 	if (!p)
 		return 0;
@@ -628,6 +691,7 @@ static int __init ht_init(void)
 	}
 	ht_clean(st.culprit, NAME_LEN);
 	ht_clean(st.initcall, NAME_LEN);
+	ht_clean(st.end, NAME_LEN);
 	for (i = 0; i < st.nskip; i++)
 		ht_clean(st.skip[i], NAME_LEN);
 	fresh = st.boots && st.report_boot == st.boots;
@@ -643,6 +707,12 @@ static int __init ht_init(void)
 		pr_emerg("last boot ended in initcall %s, %s\n", st.initcall,
 			 fresh ? "hung outside of a probe" : "no hang seen");
 	}
+	if (st.boots > 1)
+		pr_emerg("last boot ran for %u ms, end: %s\n", st.alive_ms,
+			 st.end[0] ? st.end :
+			 "unknown (keys, watchdog or no power)");
+	st.end[0] = 0;
+	st.alive_ms = 0;
 	for (i = 0; i < st.nskip; i++)
 		pr_emerg("will skip %s\n", st.skip[i]);
 
@@ -659,8 +729,21 @@ static int __init ht_init(void)
 		ht_clean(old_text, REPORT_LEN);
 		pr_emerg("report %u of %u from earlier boots\n", i + 1,
 			 st.nreport);
-		ht_log(old_text);
+		ht_log("HT", old_text);
 	}
+	if (st.crash_boot) {
+		ht_vote(crash_text, p->crash[0], CRASH_LEN, REPORT_COPIES,
+			CRASH_LEN);
+		ht_fill(crash_text, CRASH_LEN);
+		ht_clean(crash_text, CRASH_LEN);
+		pr_emerg("crash of boot %u at %u ms\n", st.crash_boot,
+			 st.crash_ms);
+		ht_log("HC", crash_text);
+	}
+	/* Before the one of pstore, so this comes first */
+	kmsg_dump_register(&ht_dumper);
+	register_reboot_notifier(&ht_reboot_nb);
+
 	if (fresh && old_text[0]) {
 		/* A second chance to take the photo */
 		memcpy(report, old_text, REPORT_LEN);

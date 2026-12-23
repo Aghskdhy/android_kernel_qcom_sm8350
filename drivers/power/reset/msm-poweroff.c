@@ -408,6 +408,13 @@ static void msm_restart_prepare(const char *cmd)
 	if (cmd != NULL && !strcmp(cmd, "qcom_dload"))
 		restart_mode = RESTART_DLOAD;
 
+	/* The next boot prints the crash, so no download mode for it */
+	if (IS_ENABLED(CONFIG_HANG_TRACE) && in_panic) {
+		restart_mode = RESTART_NORMAL;
+		in_panic = 0;
+		force_warm_reboot = true;
+	}
+
 	set_dload_mode(download_mode &&
 			(in_panic || restart_mode == RESTART_DLOAD));
 
