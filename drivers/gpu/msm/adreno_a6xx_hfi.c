@@ -261,6 +261,9 @@ static int poll_gmu_reg(struct adreno_device *adreno_dev,
 	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
 	unsigned long timeout = jiffies + msecs_to_jiffies(timeout_ms);
 	u64 ao_pre_poll, ao_post_poll;
+	/* Legacy firmware keeps 0xBABEFACE here, not a reset status */
+	bool legacy = adreno_is_a630(adreno_dev) ||
+		adreno_is_a615_family(adreno_dev);
 
 	ao_pre_poll = a6xx_read_alwayson(adreno_dev);
 
@@ -277,9 +280,12 @@ static int poll_gmu_reg(struct adreno_device *adreno_dev,
 		 * GMU reset is active, NMI handler would eventually complete
 		 * and GMU would wait for recovery.
 		 */
-		gmu_core_regread(device, A6XX_GMU_CM3_FW_INIT_RESULT, &val);
-		if (val & 0xE00)
-			return -ETIMEDOUT;
+		if (!legacy) {
+			gmu_core_regread(device, A6XX_GMU_CM3_FW_INIT_RESULT,
+				&val);
+			if (val & 0xE00)
+				return -ETIMEDOUT;
+		}
 
 		usleep_range(10, 100);
 	}
