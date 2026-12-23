@@ -52,6 +52,11 @@ include $(srctree)/techpack/dataipa/config/dataipa_gsi_V1_GKI.conf
 endif
 endif
 
+ifeq ($(CONFIG_ARCH_SDMMAGPIE), y)
+LINUXINCLUDE    += -include $(srctree)/techpack/dataipa/config/dataipa_sdmmagpie.h
+include $(srctree)/techpack/dataipa/config/dataipa_sdmmagpie.conf
+endif
+
 DATAIPADRVTOP = $(srctree)/techpack/dataipa/drivers/platform/msm
 
 ifneq (,$(filter $(CONFIG_IPA3),y m))

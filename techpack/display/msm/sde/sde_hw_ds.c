@@ -114,6 +114,9 @@ struct sde_hw_ds *sde_hw_ds_init(enum sde_ds idx,
 
 	if (m->qseed_hw_version)
 		hw_ds->scl->version = m->qseed_hw_version;
+	else if (hw_ds->ops.setup_scaler)
+		hw_ds->scl->version = sde_hw_get_scaler3_ver(&hw_ds->hw,
+				hw_ds->scl->base);
 
 	rc = sde_hw_blk_init(&hw_ds->base, SDE_HW_BLK_DS, idx, &sde_hw_ops);
 	if (rc) {
