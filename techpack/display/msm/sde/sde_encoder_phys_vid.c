@@ -220,6 +220,21 @@ static u32 programmable_fetch_get_num_lines(
 	max_fps = sde_encoder_get_dfps_maxfps(phys_enc->parent);
 	vrefresh = (max_fps > timing->vrefresh) ? max_fps : timing->vrefresh;
 
+	/*
+	 * The worst case line count of these targets already covers every
+	 * refresh rate. A back porch that is long enough needs no prefetch,
+	 * and the position must not depend on the porch of the current rate.
+	 */
+	if (m->prg_fetch_fixed_vfp) {
+		vrefresh = fixed_prefill_fps;
+		v_front_porch = timing->v_front_porch_fixed;
+		if (start_of_frame_lines >= default_prefill_lines) {
+			SDE_DEBUG_VIDENC(vid_enc,
+				"prog fetch is not needed, large vbp+vsw\n");
+			return 0;
+		}
+	}
+
 	/* minimum prefill lines are defined based on 60fps */
 	needed_prefill_lines = (vrefresh > fixed_prefill_fps) ?
 		((default_prefill_lines * vrefresh) /
@@ -285,6 +300,9 @@ static void programmable_fetch_config(struct sde_encoder_phys *phys_enc,
 	vfp_fetch_lines = programmable_fetch_get_num_lines(vid_enc, timing);
 	if (vfp_fetch_lines) {
 		vert_total = get_vertical_total(timing);
+		if (m->prg_fetch_fixed_vfp)
+			vert_total += timing->v_front_porch_fixed -
+				timing->v_front_porch;
 		horiz_total = get_horizontal_total(timing);
 		vfp_fetch_start_vsync_counter =
 			(vert_total - vfp_fetch_lines) * horiz_total + 1;
