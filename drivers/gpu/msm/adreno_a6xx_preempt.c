@@ -617,8 +617,7 @@ void a6xx_preemption_start(struct adreno_device *adreno_dev)
 
 	/*
 	 * The CP writes the pagetable to this context bank when it switches
-	 * ringbuffers. Without it the a618 microcode uses bank 0, which is not
-	 * the bank of the GPU, and waits forever for the write to take effect.
+	 * ringbuffers. It has to be the bank that CP_SMMU_TABLE_UPDATE uses.
 	 */
 	if (adreno_is_a618(adreno_dev))
 		kgsl_sharedmem_writel(iommu->smmu_info,
