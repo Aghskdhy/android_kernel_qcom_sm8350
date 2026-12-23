@@ -1474,6 +1474,16 @@ static inline void adreno_set_preempt_state(struct adreno_device *adreno_dev,
 	smp_wmb();
 }
 
+extern bool adreno_nopreempt;
+
+/* Preemption can be turned off with msm_kgsl.nopreempt=1 */
+static inline bool adreno_preemption_supported(
+				struct adreno_device *adreno_dev)
+{
+	return !adreno_nopreempt &&
+		ADRENO_FEATURE(adreno_dev, ADRENO_PREEMPTION);
+}
+
 static inline bool adreno_is_preemption_enabled(
 				struct adreno_device *adreno_dev)
 {

@@ -2774,7 +2774,7 @@ static void change_preemption(struct adreno_device *adreno_dev, void *priv)
 
 static int _preemption_store(struct adreno_device *adreno_dev, bool val)
 {
-	if (!(ADRENO_FEATURE(adreno_dev, ADRENO_PREEMPTION)) ||
+	if (!adreno_preemption_supported(adreno_dev) ||
 		(test_bit(ADRENO_DEVICE_PREEMPTION,
 		&adreno_dev->priv) == val))
 		return 0;
