@@ -16,6 +16,7 @@
 #include "dsi_panel.h"
 #include "dsi_ctrl.h"
 #include "dsi_ctrl_hw.h"
+#include "dsi_ctrl_reg.h"
 #include "dsi_drm.h"
 #include "dsi_clk.h"
 #include "dsi_pwr.h"
@@ -7656,6 +7657,31 @@ static void dsi_display_handle_fifo_underflow(struct work_struct *work)
 	mutex_unlock(&display->display_lock);
 }
 
+#ifdef CONFIG_HANG_TRACE
+/* the DSI side of the video timing, for the first few FIFO errors */
+static void dsi_display_dump_timing(struct dsi_ctrl *ctrl)
+{
+	void __iomem *base = ctrl->hw.base;
+	static int left = 8;
+
+	if (left <= 0)
+		return;
+	left--;
+
+	pr_err("dsi timing: total %08x active h %08x v %08x db %x fifo %08x clk %08x\n",
+		readl_relaxed(base + DSI_VIDEO_MODE_TOTAL),
+		readl_relaxed(base + DSI_VIDEO_MODE_ACTIVE_H),
+		readl_relaxed(base + DSI_VIDEO_MODE_ACTIVE_V),
+		readl_relaxed(base + DSI_DSI_TIMING_DB_MODE),
+		readl_relaxed(base + DSI_FIFO_STATUS),
+		readl_relaxed(base + DSI_CLK_STATUS));
+}
+#else
+static inline void dsi_display_dump_timing(struct dsi_ctrl *ctrl)
+{
+}
+#endif
+
 static void dsi_display_handle_fifo_overflow(struct work_struct *work)
 {
 	struct dsi_display *display = NULL;
@@ -7698,6 +7724,8 @@ static void dsi_display_handle_fifo_overflow(struct work_struct *work)
 	version = dsi_ctrl_get_hw_version(ctrl->ctrl);
 	if (!version || (version < 0x20020001))
 		goto end;
+
+	dsi_display_dump_timing(ctrl->ctrl);
 
 	/* reset ctrl and lanes */
 	display_for_each_ctrl(i, display) {

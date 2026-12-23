@@ -325,6 +325,12 @@ static void programmable_fetch_config(struct sde_encoder_phys *phys_enc,
 	spin_lock_irqsave(phys_enc->enc_spinlock, lock_flags);
 	phys_enc->hw_intf->ops.setup_prg_fetch(phys_enc->hw_intf, &f);
 	spin_unlock_irqrestore(phys_enc->enc_spinlock, lock_flags);
+
+	if (IS_ENABLED(CONFIG_HANG_TRACE))
+		pr_info("sde timing: %u fps, vtotal %u, htotal %u, prefetch %u lines at %u\n",
+			timing->vrefresh, get_vertical_total(timing),
+			get_horizontal_total(timing), vfp_fetch_lines,
+			vfp_fetch_start_vsync_counter);
 }
 
 static bool sde_encoder_phys_vid_mode_fixup(
