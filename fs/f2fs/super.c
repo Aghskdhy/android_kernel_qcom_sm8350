@@ -497,6 +497,16 @@ static int f2fs_set_test_dummy_encryption(struct super_block *sb,
 	return 0;
 }
 
+/*
+ * Every writable mount behaves like checkpoint=disable, whatever userspace asks
+ * for: the last checkpoint on disk stays valid and everything written since is
+ * dropped at the next mount.  Meant for trying a kernel on existing user data.
+ */
+static bool discard_writes;
+module_param(discard_writes, bool, 0444);
+MODULE_PARM_DESC(discard_writes,
+		 "Never commit checkpoints, all changes are lost on reboot");
+
 static int parse_options(struct super_block *sb, char *options, bool is_remount)
 {
 	struct f2fs_sb_info *sbi = F2FS_SB(sb);
@@ -1740,7 +1750,8 @@ static int f2fs_disable_checkpoint(struct f2fs_sb_info *sbi)
 
 	f2fs_update_time(sbi, DISABLE_TIME);
 
-	while (!f2fs_time_over(sbi, DISABLE_TIME)) {
+	/* discard_writes tolerates holes, so don't move data around for it */
+	while (!discard_writes && !f2fs_time_over(sbi, DISABLE_TIME)) {
 		down_write(&sbi->gc_lock);
 		err = f2fs_gc(sbi, true, false, NULL_SEGNO);
 		if (err == -ENODATA) {
@@ -1805,6 +1816,17 @@ static void f2fs_enable_checkpoint(struct f2fs_sb_info *sbi)
 	f2fs_sync_fs(sbi->sb, 1);
 }
 
+static void f2fs_force_discard_writes(struct f2fs_sb_info *sbi)
+{
+	if (!discard_writes)
+		return;
+
+	f2fs_warn(sbi, "discard_writes: changes will be lost on reboot");
+	set_opt(sbi, DISABLE_CHECKPOINT);
+	/* accept any number of holes, a failed mount is worse */
+	F2FS_OPTION(sbi).unusable_cap_perc = 100;
+}
+
 static int f2fs_remount(struct super_block *sb, int *flags, char *data)
 {
 	struct f2fs_sb_info *sbi = F2FS_SB(sb);
@@ -1861,6 +1883,11 @@ static int f2fs_remount(struct super_block *sb, int *flags, char *data)
 	err = parse_options(sb, data, true);
 	if (err)
 		goto restore_opts;
+	/* rw to ro would need a checkpoint, let the check below refuse it */
+	if (!f2fs_readonly(sb) || !(*flags & SB_RDONLY)) {
+		f2fs_force_discard_writes(sbi);
+		adjust_unusable_cap_perc(sbi);
+	}
 	checkpoint_changed =
 			disable_checkpoint != test_opt(sbi, DISABLE_CHECKPOINT);
 
@@ -3536,6 +3563,8 @@ try_onemore:
 	err = parse_options(sb, options, false);
 	if (err)
 		goto free_options;
+	if (!f2fs_readonly(sb))
+		f2fs_force_discard_writes(sbi);
 
 	sbi->max_file_blocks = max_file_blocks();
 	sb->s_maxbytes = sbi->max_file_blocks <<
