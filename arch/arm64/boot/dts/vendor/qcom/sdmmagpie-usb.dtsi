@@ -107,13 +107,10 @@
 	qusb_phy0: qusb@88e2000 {
 		compatible = "qcom,qusb2phy-v2";
 		reg = <0x088e2000 0x400>,
-			<0x00780200 0x4>,
 			<0x088e7014 0x4>;
-		reg-names = "qusb_phy_base", "efuse_addr",
-				"refgen_north_bg_reg_addr";
+		reg-names = "qusb_phy_base", "refgen_north_bg_reg_addr";
 
-		qcom,efuse-bit-pos = <25>;
-		qcom,efuse-num-bits = <3>;
+		/* surya uses the TUNE1 value below, not the one from the fuses */
 		vdd-supply = <&pm6150_l4>;
 		vdda18-supply = <&pm6150_l11>;
 		vdda33-supply = <&pm6150_l17>;
