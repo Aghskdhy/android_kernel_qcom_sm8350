@@ -36,7 +36,7 @@ PATCH_VBMETA_FLAG=auto;
 # are left alone, and the ramdisk is kept as is.
 
 TRIAL=@TRIAL@;
-NOPREEMPT=@NOPREEMPT@;
+FIXED_FPS=@FIXED_FPS@;
 DTBO=$BYNAME/dtbo;
 BACKUPS="/external_sd/surya-kernel-backup /sdcard1/surya-kernel-backup /sdcard/surya-kernel-backup /cache/surya-kernel-backup";
 
@@ -106,11 +106,14 @@ else
   patch_cmdline "f2fs.discard_writes" "";
 fi;
 
-if [ "$NOPREEMPT" == 1 ]; then
-  patch_cmdline "msm_kgsl.nopreempt" "msm_kgsl.nopreempt=1";
-  ui_print " " "GPU preemption is turned off.";
+# An option of older diagnostic zips
+patch_cmdline "msm_kgsl.nopreempt" "";
+
+if [ "$FIXED_FPS" == 1 ]; then
+  patch_cmdline "msm_drm.no_dfps" "msm_drm.no_dfps=1";
+  ui_print " " "The display stays at 120 Hz.";
 else
-  patch_cmdline "msm_kgsl.nopreempt" "";
+  patch_cmdline "msm_drm.no_dfps" "";
 fi;
 
 flash_boot;

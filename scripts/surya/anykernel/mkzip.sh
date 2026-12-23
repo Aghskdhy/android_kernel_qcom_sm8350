@@ -26,11 +26,11 @@ cp "$boot/Image.gz" "$tmp/base"
 cp "$dts/sdmmagpie.dtb" "$tmp/base/dtb"
 python3 "$here/mkdtbo.py" "$tmp/base/dtbo.img" "$dts/sdmmagpie-idp-overlay.dtbo"
 
-pack() { # <suffix> <title> <trial> [nopreempt]
+pack() { # <suffix> <title> <trial> [fixed fps]
 	local zip="$dest/surya-$ver-$1.zip"
 
 	sed -e "s/@TITLE@/$2/" -e "s/@TRIAL@/$3/" \
-		-e "s/@NOPREEMPT@/${4:-0}/" "$here/anykernel.sh" \
+		-e "s/@FIXED_FPS@/${4:-0}/" "$here/anykernel.sh" \
 		> "$tmp/base/anykernel.sh"
 	rm -f "$zip"
 	(cd "$tmp/base" && zip -qr9 "$zip" .)
@@ -41,7 +41,8 @@ diag=0
 grep -q '^CONFIG_SERIAL_EARLYCON_SIMPLEFB=y' "$out/.config" && diag=1
 if [ "$4" ]; then
 	[ $diag = 1 ] || { echo "not a surya_diag.config build"; exit 1; }
-	pack diag14 "(DIAGNOSTIC 14)" 1
+	pack diag15 "(DIAGNOSTIC 15)" 1
+	pack diag15-120hz "(DIAGNOSTIC 15, 120 HZ)" 1 1
 else
 	[ $diag = 0 ] || { echo "this is a surya_diag.config build"; exit 1; }
 	pack trial "(TRIAL)" 1
