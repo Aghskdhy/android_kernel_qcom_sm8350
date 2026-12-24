@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * /proc/<pid>/surya_log: why the internal storage or the SIM does not work.
+ * /proc/<pid>/surya_log: why video, sound, the storage or the SIM does not work.
  *
  * The log of Android can only be read with a bug report, which is hard to get
- * off a phone without storage. All the log messages also go through /dev/pmsg0,
- * so keep the ones about the storage there and show them together with the
- * matching lines of the kernel log. The file is in the directory of the reading
+ * off the phone. All the log messages also go through /dev/pmsg0, so keep the
+ * ones about these there and show them together with the matching lines of the
+ * kernel log. The file is in the directory of the reading
  * process because apps can read nothing else in /proc.
  *
  * Everybody can read this. For debugging only.
@@ -28,6 +28,7 @@
 #include <linux/surya_log.h>
 #include <linux/uio.h>
 #include <linux/utsname.h>
+#include <sound/core.h>
 
 /*
  * A message has the header of pmsg (magic, length, uid, pid), the header of
@@ -49,8 +50,8 @@
 #define ANR_LEN		2000
 #define NR_ANR		3
 #define NR_TOP		12
-#define NR_FIRST	90
-#define NR_LAST		90
+#define NR_FIRST	60
+#define NR_LAST		140
 #define CRASH_LINES	14
 
 struct entry {
@@ -71,15 +72,19 @@ static const struct {
 	const char *tag;
 	int prio;
 } tags[] = {
-	{ "vold", PRIO_DEBUG },
-	{ "sdcard", PRIO_DEBUG },
-	{ "StorageManagerService", PRIO_DEBUG },
-	{ "StorageSessionController", PRIO_DEBUG },
-	{ "StorageUserConnection", PRIO_DEBUG },
-	{ "ExternalStorageServiceImpl", PRIO_DEBUG },
-	{ "FuseDaemon", PRIO_INFO },
+	{ "vold", PRIO_WARN },
+	{ "FuseDaemon", PRIO_WARN },
 	{ "MediaProvider", PRIO_WARN },
 	{ "MediaService", PRIO_WARN },
+};
+
+/* Video and sound, the start of the tag is enough */
+static const char * const media_tags[] = {
+	"ACDB", "ACodec", "APM", "AudioFlinger", "AudioTrack", "C2", "CCodec",
+	"Codec2", "DefaultAudioSink", "ExoPlayer", "MediaCodec", "MediaPlayer",
+	"NuPlayer", "OMX", "QC2", "Venc", "Vdec", "audio", "c2.", "gralloc",
+	"hal_audio", "msm8974", "qdgralloc", "soundtrigger", "tinyalsa", "vdec",
+	"vendor.audio", "vendor.qti", "video",
 };
 
 static bool wanted(const char *tag, const char *msg, int prio, u16 pid)
@@ -89,6 +94,9 @@ static bool wanted(const char *tag, const char *msg, int prio, u16 pid)
 	for (i = 0; i < ARRAY_SIZE(tags); i++)
 		if (!strcmp(tag, tags[i].tag))
 			return prio >= tags[i].prio;
+	for (i = 0; i < ARRAY_SIZE(media_tags); i++)
+		if (!strncmp(tag, media_tags[i], strlen(media_tags[i])))
+			return prio >= PRIO_WARN;
 
 	if (strstr(msg, "providers.media") || strstr(msg, "media.module")) {
 		if (!strcmp(tag, "DEBUG")) {
@@ -207,8 +215,12 @@ static void show_entry(struct seq_file *m, const struct entry *src)
 static bool is_kernel_line(const char *s)
 {
 	static const char * const words[] = {
-		"sdcardfs", "fuse", "media.module", "mediaprovider", "vold",
-		"Out of memory", "discard_writes",
+		"vidc", "venus", "vb2", "Unhandled context fault",
+		"ASoC", "asoc", "msm-pcm", "msm_pcm", "sound", "snd_", "bolero",
+		"-macro", "_macro", "swr", "wcd937x", "wcd_mbhc", "mbhc", "tas25",
+		"TI-SmartPA", "smartamp", "q6", "apr_", "msm_audio", "audio_",
+		"lpi_pinctrl", "msm-dai", "afe_", "adm_", "adsp", "a8c000.i2c",
+		"WARNING: ", "Out of memory", "discard_writes",
 	};
 	int i;
 
@@ -255,7 +267,7 @@ static void show_kernel(struct seq_file *m, bool sim, int head, int tail)
 	}
 }
 
-/* What the processes that mount the storage are waiting for */
+/* The threads that are stuck in the kernel */
 static void show_threads(struct seq_file *m)
 {
 	struct task_struct *p, *t;
@@ -263,19 +275,32 @@ static void show_threads(struct seq_file *m)
 
 	rcu_read_lock();
 	for_each_process_thread(p, t) {
-		bool all = strstr(p->comm, "media.module") ||
-			!strcmp(p->comm, "vold");
-
-		if (!all && strncmp(t->comm, "StorageManagerS", 15))
+		if (t->state != TASK_UNINTERRUPTIBLE)
 			continue;
-		if (++n > 60)
+		if (++n > 40)
 			break;
-		seq_printf(m, "%s/%s %c %ps\n", p->comm, t->comm,
-			   task_state_to_char(t), (void *)get_wchan(t));
+		seq_printf(m, "%s/%s %ps\n", p->comm, t->comm,
+			   (void *)get_wchan(t));
 	}
 	rcu_read_unlock();
 	if (!n)
 		seq_puts(m, "none\n");
+}
+
+/* The sound cards, and the devices that still wait for another one */
+static void show_devices(struct seq_file *m)
+{
+	struct snd_card *card;
+	int i;
+
+	for (i = 0; i < SNDRV_CARDS; i++) {
+		card = snd_card_ref(i);
+		if (!card)
+			continue;
+		seq_printf(m, "card%d: %s\n", i, card->longname);
+		snd_card_unref(card);
+	}
+	surya_log_deferred(m);
 }
 
 /* The clocks of the CPUs, and who has used them most since the boot */
@@ -364,10 +389,12 @@ int surya_log_show(struct seq_file *m, struct pid_namespace *ns,
 	show_cpu(m);
 	seq_puts(m, "== threads\n");
 	show_threads(m);
+	seq_puts(m, "== devices\n");
+	show_devices(m);
 	seq_puts(m, "== kernel\n");
-	show_kernel(m, false, 15, 25);
+	show_kernel(m, false, 90, 60);
 	seq_puts(m, "== sim\n");
-	show_kernel(m, true, 45, 8);
+	show_kernel(m, true, 6, 4);
 	mutex_unlock(&show_lock);
 	return 0;
 }

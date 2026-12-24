@@ -10,6 +10,8 @@ struct task_struct;
 
 #ifdef CONFIG_SURYA_LOG
 void surya_log_pmsg(const struct iov_iter *from);
+/* The devices whose probe waits for another device */
+void surya_log_deferred(struct seq_file *s);
 int surya_log_show(struct seq_file *m, struct pid_namespace *ns,
 		   struct pid *pid, struct task_struct *task);
 #else

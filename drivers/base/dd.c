@@ -28,6 +28,7 @@
 #include <linux/hang_trace.h>
 #include <linux/pm_runtime.h>
 #include <linux/pinctrl/devinfo.h>
+#include <linux/surya_log.h>
 
 #include "base.h"
 #include "power/power.h"
@@ -242,6 +243,13 @@ static int deferred_devs_show(struct seq_file *s, void *data)
 	return 0;
 }
 DEFINE_SHOW_ATTRIBUTE(deferred_devs);
+
+#ifdef CONFIG_SURYA_LOG
+void surya_log_deferred(struct seq_file *s)
+{
+	deferred_devs_show(s, NULL);
+}
+#endif
 
 static int deferred_probe_timeout = -1;
 static int __init deferred_probe_timeout_setup(char *str)
