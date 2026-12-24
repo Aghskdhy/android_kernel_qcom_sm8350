@@ -6,7 +6,10 @@
 #include <linux/debugfs.h>
 #include <linux/delay.h>
 #include <linux/device.h>
+#include <linux/gpio.h>
+#include <linux/init.h>
 #include <linux/module.h>
+#include <linux/of_gpio.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
 #include <linux/power_supply.h>
@@ -17,6 +20,8 @@
 #include <linux/regulator/driver.h>
 #include <linux/regulator/of_regulator.h>
 #include <linux/regulator/machine.h>
+#include <linux/seq_file.h>
+#include <linux/surya_log.h>
 #include <linux/iio/consumer.h>
 #include <linux/pmic-voter.h>
 #include <linux/usb/typec.h>
@@ -673,6 +678,11 @@ static int smb5_parse_dt_currents(struct smb5 *chip, struct device_node *node)
 		chg->otg_cl_ua =
 			(chip->chg.chg_param.smb_version == PMI632) ?
 							MICRO_1PA : MICRO_3PA;
+
+	/* These variants limit OTG to 1 A, as in the Xiaomi kernel */
+	if (strstr(saved_command_line, "androidboot.hwc=INT") ||
+	    strstr(saved_command_line, "androidboot.hwc=THAI"))
+		chg->otg_cl_ua = MICRO_1PA;
 
 	rc = of_property_read_u32(node, "qcom,chg-term-src",
 			&chip->dt.term_current_src);
@@ -3011,6 +3021,75 @@ int smb5_extcon_init(struct smb_charger *chg)
 	return rc;
 }
 
+static struct smb_charger *surya_log_charger __maybe_unused;
+
+#ifdef CONFIG_SURYA_LOG
+/* The state of the connector and of the 5 V for OTG, for /proc/<pid>/surya_log */
+void surya_log_typec(struct seq_file *m)
+{
+	static const struct {
+		const char *name;
+		u16 reg;
+	} regs[] = {
+		{ "state", TYPE_C_STATE_MACHINE_STATUS_REG },
+		{ "misc", TYPE_C_MISC_STATUS_REG },
+		{ "src", TYPE_C_SRC_STATUS_REG },
+		{ "snk", TYPE_C_SNK_STATUS_REG },
+		{ "mode", TYPE_C_MODE_CFG_REG },
+		{ "otg", DCDC_CMD_OTG_REG },
+		{ "otg irq", DCDC_BASE + INT_RT_STS_OFFSET },
+		{ "otg limit", DCDC_OTG_CURRENT_LIMIT_CFG_REG },
+	};
+	struct smb_charger *chg = READ_ONCE(surya_log_charger);
+	union power_supply_propval pval = {0, };
+	u8 val;
+	int i;
+
+	if (!chg) {
+		seq_puts(m, "no charger\n");
+		return;
+	}
+	for (i = 0; i < ARRAY_SIZE(regs); i++)
+		if (!smblib_read(chg, regs[i].reg, &val))
+			seq_printf(m, "%s 0x%02x, ", regs[i].name, val);
+	if (!smblib_get_prop_usb_voltage_now(chg, &pval))
+		seq_printf(m, "vbus %d uV, ", pval.intval);
+	seq_printf(m, "typec mode %d, attached as %d, otg %d, host %d, device %d\n",
+		   chg->typec_mode, chg->sink_src_mode, chg->otg_present,
+		   extcon_get_state(chg->extcon, EXTCON_USB_HOST),
+		   extcon_get_state(chg->extcon, EXTCON_USB));
+}
+#endif
+
+/*
+ * Xiaomi boards have a switch between the battery and the connector. Low is
+ * charging and normal OTG, high would be fast reverse charging.
+ */
+static int smb5_init_switch_sel(struct smb_charger *chg)
+{
+	struct device_node *node = chg->dev->of_node;
+	int gpio, rc;
+
+	if (!of_find_property(node, "mi,swithc-sel-gpio", NULL))
+		return 0;
+
+	gpio = of_get_named_gpio(node, "mi,swithc-sel-gpio", 0);
+	if (gpio == -EPROBE_DEFER)
+		return gpio;
+	if (gpio_is_valid(gpio)) {
+		rc = devm_gpio_request_one(chg->dev, gpio, GPIOF_OUT_INIT_LOW,
+					   "mi_switch_sel");
+		if (rc == -EPROBE_DEFER)
+			return rc;
+	} else {
+		rc = gpio;
+	}
+	/* OTG may still work without it */
+	if (rc < 0)
+		pr_err("Couldn't get the connector switch rc=%d\n", rc);
+	return 0;
+}
+
 static int smb5_probe(struct platform_device *pdev)
 {
 	struct smb5 *chip;
@@ -3073,6 +3152,10 @@ static int smb5_probe(struct platform_device *pdev)
 		pr_err("Couldn't parse device tree rc=%d\n", rc);
 		return rc;
 	}
+
+	rc = smb5_init_switch_sel(chg);
+	if (rc < 0)
+		return rc;
 
 	if (alarmtimer_get_rtcdev())
 		alarm_init(&chg->lpd_recheck_timer, ALARM_REALTIME,
@@ -3199,6 +3282,7 @@ static int smb5_probe(struct platform_device *pdev)
 
 	device_init_wakeup(chg->dev, true);
 
+	surya_log_charger = chg;
 	pr_info("QPNP SMB5 probed successfully\n");
 
 	return rc;

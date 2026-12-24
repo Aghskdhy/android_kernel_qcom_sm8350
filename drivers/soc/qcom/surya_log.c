@@ -29,6 +29,7 @@
 #include <linux/surya_log.h>
 #include <linux/thermal.h>
 #include <linux/uio.h>
+#include <linux/usb.h>
 #include <linux/utsname.h>
 #include <sound/core.h>
 
@@ -278,6 +279,37 @@ static bool is_sim_line(const char *s)
 	return strstr(s, "sim_diag: ") || strstr(s, "surya_sim_detect: ");
 }
 
+static bool is_usb_line(const char *s)
+{
+	static const char * const words[] = {
+		"dwc3", "xhci", "usb ", "usb-", "usb_", "usbcore", "hub ",
+		"usbpd", "pdphy", "PDPHY", "SMB5", "smb5", "smblib", "typec",
+		"OTG", "otg", "eud", "extcon", "qusb", "ssphy", "vbus", "hid-",
+		"scsi", " sd ", "exFAT", "exfat", "FAT-fs", "input:",
+	};
+	int i;
+
+	/* The internal storage is a disk as well */
+	if (strstr(s, "ufshcd") || strstr(s, "sd 0:"))
+		return false;
+	for (i = 0; i < ARRAY_SIZE(words); i++)
+		if (strstr(s, words[i]))
+			return true;
+	return false;
+}
+
+static int show_usb_dev(struct usb_device *dev, void *data)
+{
+	struct seq_file *m = data;
+
+	seq_printf(m, "%s: %04x:%04x class %u, %s, %s\n", dev_name(&dev->dev),
+		   le16_to_cpu(dev->descriptor.idVendor),
+		   le16_to_cpu(dev->descriptor.idProduct),
+		   dev->descriptor.bDeviceClass, usb_speed_string(dev->speed),
+		   dev->product ? dev->product : "?");
+	return 0;
+}
+
 static bool is_camera_line(const char *s)
 {
 	return strstr(s, "CAM_ERR: ") || strstr(s, "CAM_WARN: ") ||
@@ -500,6 +532,10 @@ int surya_log_show(struct seq_file *m, struct pid_namespace *ns,
 	show_threads(m);
 	seq_puts(m, "== devices\n");
 	show_devices(m);
+	seq_puts(m, "== usb\n");
+	surya_log_typec(m);
+	usb_for_each_dev(m, show_usb_dev);
+	show_kernel(m, is_usb_line, 60, 100);
 	seq_puts(m, "== lag\n");
 	show_kernel(m, is_lag_line, 24, 40);
 	seq_puts(m, "== codec\n");

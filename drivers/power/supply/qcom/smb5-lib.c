@@ -6123,6 +6123,9 @@ static void typec_sink_insertion(struct smb_charger *chg)
 {
 	int rc;
 
+	/* The phone feeds VBUS now, never charge from it */
+	vote(chg->usb_icl_votable, OTG_VOTER, true, 0);
+	dev_info(chg->dev, "OTG device attached\n");
 	typec_src_fault_condition_cfg(chg, true);
 	rc = smblib_set_charge_param(chg, &chg->param.freq_switcher,
 					chg->chg_freq.freq_above_otg_threshold);
@@ -6315,6 +6318,8 @@ static void typec_sink_removal(struct smb_charger *chg)
 {
 	int rc;
 
+	vote(chg->usb_icl_votable, OTG_VOTER, false, 0);
+	dev_info(chg->dev, "OTG device removed\n");
 	typec_src_fault_condition_cfg(chg, false);
 	rc = smblib_set_charge_param(chg, &chg->param.freq_switcher,
 					chg->chg_freq.freq_removal);
@@ -6376,6 +6381,7 @@ static void typec_src_removal(struct smb_charger *chg)
 	vote(chg->usb_icl_votable, CHG_TERMINATION_VOTER, false, 0);
 	vote(chg->usb_icl_votable, THERMAL_THROTTLE_VOTER, false, 0);
 	vote(chg->usb_icl_votable, LPD_VOTER, false, 0);
+	vote(chg->usb_icl_votable, OTG_VOTER, false, 0);
 
 	/* reset usb irq voters */
 	vote(chg->limited_irq_disable_votable, CHARGER_TYPE_VOTER,

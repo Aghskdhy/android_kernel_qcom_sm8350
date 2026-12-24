@@ -13,6 +13,8 @@ struct device_node;
 void surya_log_pmsg(const struct iov_iter *from);
 /* The devices whose probe waits for another device */
 void surya_log_deferred(struct seq_file *s);
+/* The USB connector */
+void surya_log_typec(struct seq_file *m);
 /* What the sound card waits for */
 void surya_log_sound_wait(const char *link, const char *kind, const char *name,
 			  const struct device_node *np);
