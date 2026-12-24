@@ -93,6 +93,7 @@
 		compatible = "qcom,sm6150-asoc-snd";
 		qcom,mi2s-audio-intf = <1>;
 		qcom,auxpcm-audio-intf = <1>;
+		qcom,wcn-btfm = <1>;
 
 		asoc-platform = <&pcm0>, <&pcm1>, <&pcm2>, <&voip>, <&voice>,
 				<&loopback>, <&compress>, <&hostless>,
@@ -159,5 +160,30 @@
 			   "msm-dai-cdc-dma-dev.45112", "msm-dai-cdc-dma-dev.45113",
 			   "msm-dai-cdc-dma-dev.45114", "msm-dai-cdc-dma-dev.45115",
 			   "msm-dai-cdc-dma-dev.45116", "msm-dai-cdc-dma-dev.45118";
+	};
+};
+
+&soc {
+	/* The audio of Bluetooth */
+	slim_qca: slim@62e40000 {
+		cell-index = <3>;
+		compatible = "qcom,slim-ngd";
+		reg = <0x62e40000 0x2c000>,
+			<0x62e04000 0x20000>;
+		reg-names = "slimbus_physical", "slimbus_bam_physical";
+		interrupts = <GIC_SPI 291 IRQ_TYPE_LEVEL_HIGH>,
+				<GIC_SPI 292 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "slimbus_irq", "slimbus_bam_irq";
+		iommus = <&apps_smmu 0x1bf3 0x0>;
+		qcom,iommu-dma = "bypass";
+		status = "ok";
+
+		/* Slimbus Slave DT for WCN3990 */
+		btfmslim_codec: wcn3990 {
+			compatible = "qcom,btfmslim_slave";
+			elemental-addr = [00 01 20 02 17 02];
+			qcom,btfm-slim-ifd = "btfmslim_slave_ifd";
+			qcom,btfm-slim-ifd-elemental-addr = [00 00 20 02 17 02];
+		};
 	};
 };
