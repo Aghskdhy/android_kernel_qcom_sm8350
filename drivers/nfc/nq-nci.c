@@ -1091,7 +1091,11 @@ err_nfcc_reset_failed:
 		break;
 	default:
 		dev_err(&client->dev,
-		"%s: - NFCC HW not Supported\n", __func__);
+		"%s: - NFCC HW not Supported, type %x version %x.%x.%x\n",
+		__func__, nqx_dev->nqx_info.info.chip_type,
+		nqx_dev->nqx_info.info.rom_version,
+		nqx_dev->nqx_info.info.fw_major,
+		nqx_dev->nqx_info.info.fw_minor);
 		break;
 	}
 
