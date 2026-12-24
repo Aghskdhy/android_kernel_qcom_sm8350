@@ -107,6 +107,10 @@ enum print_reason {
 #define DCIN_ICL_STEP_UA		100000
 #define ROLE_REVERSAL_DELAY_MS		500
 
+/* lct thermal: charge level while in a call and with the screen off */
+#define LCT_THERM_CALL_LEVEL		14
+#define LCT_THERM_LCDOFF_LEVEL		11
+
 enum smb_mode {
 	PARALLEL_MASTER = 0,
 	PARALLEL_SLAVE,

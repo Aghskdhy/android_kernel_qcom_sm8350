@@ -239,7 +239,10 @@
 	qcom,battery-data = <&mtp_batterydata>;
 	qcom,usb-icl-ua = <3000000>;
 	qcom,auto-recharge-soc = <99>;
-	qcom,fcc-max-ua = <3000000>;
+	qcom,fcc-max-ua = <6000000>;
+	qcom,disable-fcc-restriction;
+	display-panels = <&dsi_nt36672c_tianma_fhd_video
+				&dsi_nt36672c_huaxing_fhd_video>;
 	qcom,fv-max-uv = <4450000>;
 	qcom,chg-term-src = <1>;
 	qcom,chg-term-current-ma = <(-200)>;

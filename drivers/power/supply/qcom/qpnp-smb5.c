@@ -22,6 +22,8 @@
 #include <linux/regulator/machine.h>
 #include <linux/seq_file.h>
 #include <linux/surya_log.h>
+#include <linux/sysfs.h>
+#include <drm/drm_panel.h>
 #include <linux/iio/consumer.h>
 #include <linux/pmic-voter.h>
 #include <linux/usb/typec.h>
@@ -29,6 +31,118 @@
 #include "smb5-lib.h"
 #include "smb5-iio.h"
 #include "schgm-flash.h"
+
+/* lct thermal: the charge level follows the call and the screen state */
+union power_supply_propval lct_therm_lvl_reserved;
+union power_supply_propval lct_therm_call_level = {LCT_THERM_CALL_LEVEL,};
+union power_supply_propval lct_therm_lcdoff_level = {LCT_THERM_LCDOFF_LEVEL,};
+bool lct_backlight_off;
+int LctIsInCall = 0;
+int LctThermal = 0;
+
+static struct smb_charger *lct_chg;
+static struct notifier_block lct_drm_nb;
+static struct work_struct lct_fb_notify_work;
+static struct delayed_work lct_reg_work;
+static int lct_reg_tries;
+
+static ssize_t lct_thermal_call_status_show(struct device *dev,
+					struct device_attribute *attr, char *buf)
+{
+	return sprintf(buf, "%d\n", LctIsInCall);
+}
+
+static ssize_t lct_thermal_call_status_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	int retval;
+	unsigned long input;
+
+	retval = kstrtoul(buf, 10, &input);
+	if (retval < 0) {
+		pr_err("kstrtoul fail %d\n", retval);
+		return retval;
+	}
+
+	LctIsInCall = input;
+	pr_info("IsInCall = %d\n", LctIsInCall);
+
+	return count;
+}
+
+static struct device_attribute lct_thermalcall_attr =
+	__ATTR(thermalcall, 0644, lct_thermal_call_status_show,
+		lct_thermal_call_status_store);
+
+static void lct_fb_notifier_resume_work(struct work_struct *work)
+{
+	struct smb_charger *chg = lct_chg;
+
+	LctThermal = 1;
+
+	if (lct_backlight_off && LctIsInCall == 0) {
+		if (lct_therm_lvl_reserved.intval > LCT_THERM_LCDOFF_LEVEL)
+			smblib_set_prop_system_temp_level(chg, &lct_therm_lcdoff_level);
+		else
+			smblib_set_prop_system_temp_level(chg, &lct_therm_lvl_reserved);
+	} else if (LctIsInCall == 1) {
+		smblib_set_prop_system_temp_level(chg, &lct_therm_call_level);
+	} else {
+		smblib_set_prop_system_temp_level(chg, &lct_therm_lvl_reserved);
+	}
+
+	LctThermal = 0;
+}
+
+/* DRM panel blank notifier: powerdown turns the screen off, unblank on */
+static int lct_drm_notifier_callback(struct notifier_block *noti,
+				unsigned long event, void *data)
+{
+	struct drm_panel_notifier *evdata = data;
+	int blank;
+
+	if (event != DRM_PANEL_EVENT_BLANK || !evdata || !evdata->data || !lct_chg)
+		return NOTIFY_DONE;
+
+	blank = *(int *)evdata->data;
+	if (blank == DRM_PANEL_BLANK_POWERDOWN) {
+		lct_backlight_off = true;
+		pr_info("lct_backlight_off: %d\n", lct_backlight_off);
+		schedule_work(&lct_fb_notify_work);
+	} else if (blank == DRM_PANEL_BLANK_UNBLANK) {
+		lct_backlight_off = false;
+		pr_info("lct_backlight_off: %d\n", lct_backlight_off);
+		schedule_work(&lct_fb_notify_work);
+	}
+
+	return NOTIFY_DONE;
+}
+
+/* The panel comes up after the charger: retry until it is registered */
+static void lct_register_panel_work(struct work_struct *work)
+{
+	struct device_node *np = lct_chg->dev->of_node;
+	struct device_node *pnode;
+	struct drm_panel *panel;
+	int i, n, rc;
+
+	n = of_count_phandle_with_args(np, "display-panels", NULL);
+	for (i = 0; i < n; i++) {
+		pnode = of_parse_phandle(np, "display-panels", i);
+		panel = of_drm_find_panel(pnode);
+		of_node_put(pnode);
+		if (IS_ERR_OR_NULL(panel))
+			continue;
+		rc = drm_panel_notifier_register(panel, &lct_drm_nb);
+		pr_info("lct: panel notifier registered, rc=%d\n", rc);
+		return;
+	}
+
+	if (++lct_reg_tries < 30)
+		schedule_delayed_work(&lct_reg_work, 2 * HZ);
+	else
+		pr_err("lct: no display panel, screen state not tracked\n");
+}
 
 static struct smb_params smb5_pmi632_params = {
 	.fcc			= {
@@ -3281,6 +3395,17 @@ static int smb5_probe(struct platform_device *pdev)
 	}
 
 	device_init_wakeup(chg->dev, true);
+
+	lct_chg = chg;
+	lct_therm_lvl_reserved.intval = 0;
+	lct_backlight_off = false;
+	INIT_WORK(&lct_fb_notify_work, lct_fb_notifier_resume_work);
+	INIT_DELAYED_WORK(&lct_reg_work, lct_register_panel_work);
+	lct_drm_nb.notifier_call = lct_drm_notifier_callback;
+	schedule_delayed_work(&lct_reg_work, 2 * HZ);
+	rc = sysfs_create_file(&chg->dev->kobj, &lct_thermalcall_attr.attr);
+	if (rc < 0)
+		pr_err("lct: thermalcall sysfs failed, rc=%d\n", rc);
 
 	surya_log_charger = chg;
 	pr_info("QPNP SMB5 probed successfully\n");
