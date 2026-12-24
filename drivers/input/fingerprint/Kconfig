@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config FINGERPRINT_FPC1020
+	tristate "FPC1020 fingerprint sensor"
+	depends on OF && GPIOLIB && PINCTRL
+	help
+	  Controls the power, the reset and the interrupt of the FPC1020
+	  fingerprint sensor. The trusted application reads the sensor.
+
+source "drivers/input/fingerprint/gf3208/Kconfig"
