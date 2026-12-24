@@ -55,6 +55,7 @@
 #define NR_TOP		12
 #define NR_FIRST	60
 #define NR_LAST		140
+#define NR_BT		120
 #define CRASH_LINES	14
 
 struct entry {
@@ -65,6 +66,9 @@ struct entry {
 
 static struct entry first[NR_FIRST], last[NR_LAST];
 static unsigned int count, crash_left;
+/* Bluetooth, apart from the rest so that nothing pushes it out */
+static struct entry bt[NR_BT];
+static unsigned int bt_count;
 /* Reports of apps that hang, with the CPU usage */
 static char anr[NR_ANR][ANR_LEN];
 static unsigned int anr_count;
@@ -93,6 +97,26 @@ static const char * const media_tags[] = {
 	"NxpHal", "NxpNci", "NxpTml", "QCamera", "biometric", "cam", "fingerprint",
 	"gf_hal", "goodix", "libnfc", "mi_thermald", "thermal",
 };
+
+static bool is_bt_tag(const char *tag, int prio)
+{
+	static const char * const tags[] = {
+		"BluetoothA2dp", "BluetoothActiveDevice", "BluetoothAdapter",
+		"BluetoothHeadset", "BluetoothManager", "BluetoothPower",
+		"bluetooth", "bt_", "bta", "btif", "BTAudio", "BTAS",
+		"android.hardware.bluetooth", "a2dp",
+	};
+	int i;
+
+	if (!strncmp(tag, "vendor.qti.bluetooth", 20))
+		return prio >= PRIO_INFO;
+	if (prio < PRIO_WARN)
+		return false;
+	for (i = 0; i < ARRAY_SIZE(tags); i++)
+		if (!strncmp(tag, tags[i], strlen(tags[i])))
+			return true;
+	return false;
+}
 
 static bool wanted(const char *tag, const char *msg, int prio, u16 pid)
 {
@@ -207,15 +231,20 @@ void surya_log_pmsg(const struct iov_iter *from)
 		save_anr(from);
 
 	spin_lock_irqsave(&lock, flags);
-	if (wanted(tag, msg, buf[OFS_PRIO], pid)) {
-		e = count < NR_FIRST ? &first[count] :
-			&last[(count - NR_FIRST) % NR_LAST];
+	if (is_bt_tag(tag, buf[OFS_PRIO]))
+		e = &bt[bt_count++ % NR_BT];
+	else if (!wanted(tag, msg, buf[OFS_PRIO], pid))
+		e = NULL;
+	else if (count < NR_FIRST)
+		e = &first[count++];
+	else
+		e = &last[(count++ - NR_FIRST) % NR_LAST];
+	if (e) {
 		e->ms = ktime_to_ms(ktime_get_boottime());
 		e->prio = buf[OFS_PRIO];
 		scnprintf(e->text, sizeof(e->text), "%s(%u): %s", tag, pid,
 			  msg);
 		clean(e->text);
-		count++;
 	}
 	spin_unlock_irqrestore(&lock, flags);
 }
@@ -253,6 +282,20 @@ static bool is_lag_line(const char *s)
 	return strstr(s, "surya_lag");
 }
 
+static bool is_bt_line(const char *s)
+{
+	static const char * const words[] = {
+		"btfm", "bt_power", "btpower", "bluetooth", "Bluetooth",
+		"bt_ioctl", "bt_vreg", "BT_CMD", "88c000", "ngd_msm",
+	};
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(words); i++)
+		if (strstr(s, words[i]))
+			return true;
+	return false;
+}
+
 static bool is_kernel_line(const char *s)
 {
 	static const char * const words[] = {
@@ -261,12 +304,12 @@ static bool is_kernel_line(const char *s)
 		"-macro", "_macro", "swr", "wcd937x", "wcd_mbhc", "mbhc", "tas25",
 		"TI-SmartPA", "smartamp", "q6", "apr_", "msm_audio", "audio_",
 		"lpi_pinctrl", "msm-dai", "afe_", "adm_", "adsp", "a8c000.i2c",
-		"slim", "btfm", "bt_power", "btpower", "88c000", "uart",
+		"slim", "uart",
 		"aw8624", "drv2624", "haptic", "WARNING: ", "Out of memory", "discard_writes",
 	};
 	int i;
 
-	if (is_codec_line(s) || is_lag_line(s))
+	if (is_codec_line(s) || is_lag_line(s) || is_bt_line(s))
 		return false;
 	for (i = 0; i < ARRAY_SIZE(words); i++)
 		if (strstr(s, words[i]))
@@ -536,6 +579,11 @@ int surya_log_show(struct seq_file *m, struct pid_namespace *ns,
 	surya_log_typec(m);
 	usb_for_each_dev(m, show_usb_dev);
 	show_kernel(m, is_usb_line, 60, 100);
+	seq_puts(m, "== bluetooth\n");
+	show_kernel(m, is_bt_line, 40, 80);
+	n = READ_ONCE(bt_count);
+	for (i = n > NR_BT ? n - NR_BT : 0; i < n; i++)
+		show_entry(m, &bt[i % NR_BT]);
 	seq_puts(m, "== lag\n");
 	show_kernel(m, is_lag_line, 24, 40);
 	seq_puts(m, "== codec\n");
