@@ -2737,8 +2737,10 @@ static int _sde_crtc_set_dest_scaler(struct sde_crtc *sde_crtc,
 			scaler_v2_usr =
 			(void __user *)((uintptr_t)ds_cfg_usr->scaler_cfg);
 
+			/* The 4.14 structure ends before pre-downscale */
 			if (copy_from_user(&scaler_v2, scaler_v2_usr,
-					sizeof(scaler_v2))) {
+					offsetof(struct sde_drm_scaler_v2,
+						 pre_downscale_x_0))) {
 				SDE_ERROR("%s:scaler: copy from user failed\n",
 					sde_crtc->name);
 				return -EINVAL;
