@@ -1869,8 +1869,10 @@
 #include "sdmmagpie-gpu.dtsi"
 #include "display/sdmmagpie-sde.dtsi"
 #include "sdmmagpie-thermal.dtsi"
-#include "sdmmagpie-bcl.dtsi"
-#include "sdmmagpie-devfreq.dtsi"
+/*
+ * Not used until it is known why the phone became very slow with them:
+ * sdmmagpie-bcl.dtsi, sdmmagpie-devfreq.dtsi
+ */
 #include "sdmmagpie-vidc.dtsi"
 #include "sdmmagpie-camera.dtsi"
 #include "sdmmagpie-audio.dtsi"
