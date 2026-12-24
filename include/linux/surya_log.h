@@ -7,15 +7,22 @@ struct pid;
 struct pid_namespace;
 struct seq_file;
 struct task_struct;
+struct device_node;
 
 #ifdef CONFIG_SURYA_LOG
 void surya_log_pmsg(const struct iov_iter *from);
 /* The devices whose probe waits for another device */
 void surya_log_deferred(struct seq_file *s);
+/* What the sound card waits for */
+void surya_log_sound_wait(const char *link, const char *kind, const char *name,
+			  const struct device_node *np);
 int surya_log_show(struct seq_file *m, struct pid_namespace *ns,
 		   struct pid *pid, struct task_struct *task);
 #else
 static inline void surya_log_pmsg(const struct iov_iter *from) { }
+static inline void surya_log_sound_wait(const char *link, const char *kind,
+					const char *name,
+					const struct device_node *np) { }
 #endif
 
 #endif

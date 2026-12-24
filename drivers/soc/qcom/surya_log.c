@@ -26,6 +26,7 @@
 #include <linux/spinlock.h>
 #include <linux/string.h>
 #include <linux/surya_log.h>
+#include <linux/thermal.h>
 #include <linux/uio.h>
 #include <linux/utsname.h>
 #include <sound/core.h>
@@ -133,6 +134,20 @@ static void clean(char *s)
 		if (end - p >= 10)
 			memset(p, 'X', end - p);
 	}
+
+	/* So do the addresses of Bluetooth and Wi-Fi, "aa:bb:.." or "0xaa 0xbb .." */
+	p = strstr(s, "BD_ADDR");
+	if (p)
+		p[strlen("BD_ADDR")] = '\0';
+	for (p = s; *p; p++) {
+		int i;
+
+		for (i = 0; i < 17 && p[i]; i++)
+			if (i % 3 == 2 ? p[i] != ':' : !isxdigit(p[i]))
+				break;
+		if (i == 17)
+			memset(p, 'X', 17);
+	}
 }
 
 /* Keep the first reports and overwrite the last one */
@@ -220,7 +235,8 @@ static bool is_kernel_line(const char *s)
 		"-macro", "_macro", "swr", "wcd937x", "wcd_mbhc", "mbhc", "tas25",
 		"TI-SmartPA", "smartamp", "q6", "apr_", "msm_audio", "audio_",
 		"lpi_pinctrl", "msm-dai", "afe_", "adm_", "adsp", "a8c000.i2c",
-		"WARNING: ", "Out of memory", "discard_writes",
+		"slim", "btfm", "bt_power", "btpower", "88c000", "uart",
+		"aw8624", "drv2624", "haptic", "WARNING: ", "Out of memory", "discard_writes",
 	};
 	int i;
 
@@ -287,10 +303,31 @@ static void show_threads(struct seq_file *m)
 		seq_puts(m, "none\n");
 }
 
+static char sound_wait[160];
+static unsigned int sound_waits;
+
+void surya_log_sound_wait(const char *link, const char *kind, const char *name,
+			  const struct device_node *np)
+{
+	char text[sizeof(sound_wait)];
+
+	if (np)
+		snprintf(text, sizeof(text), "%s: %s %pOF", link, kind, np);
+	else
+		snprintf(text, sizeof(text), "%s: %s %s", link, kind,
+			 name ? name : "?");
+	spin_lock_irq(&lock);
+	strscpy(sound_wait, text, sizeof(sound_wait));
+	sound_waits++;
+	spin_unlock_irq(&lock);
+}
+
 /* The sound cards, and the devices that still wait for another one */
 static void show_devices(struct seq_file *m)
 {
+	static char text[sizeof(sound_wait)];	/* under show_lock */
 	struct snd_card *card;
+	unsigned int waits;
 	int i;
 
 	for (i = 0; i < SNDRV_CARDS; i++) {
@@ -300,6 +337,13 @@ static void show_devices(struct seq_file *m)
 		seq_printf(m, "card%d: %s\n", i, card->longname);
 		snd_card_unref(card);
 	}
+	spin_lock_irq(&lock);
+	strscpy(text, sound_wait, sizeof(text));
+	waits = sound_waits;
+	spin_unlock_irq(&lock);
+	if (waits)
+		seq_printf(m, "sound waited %u times, last for %s\n", waits,
+			   text);
 	surya_log_deferred(m);
 }
 
@@ -311,7 +355,13 @@ static void show_cpu(struct seq_file *m)
 		pid_t pid;
 		u64 ns;
 	} top[NR_TOP];	/* under show_lock */
+	static const char * const zones[] = {
+		"battery", "quiet-therm-adc", "quiet-therm-step", "cpu-1-0-usr",
+		"cpu-0-0-usr", "gpuss-0-usr",
+	};
+	struct thermal_zone_device *tz;
 	struct cpufreq_policy *policy;
+	int temp;
 	struct task_struct *p;
 	unsigned long load[3];
 	int cpu, i, j;
@@ -330,6 +380,13 @@ static void show_cpu(struct seq_file *m)
 				   policy->cpuinfo.max_freq);
 		cpufreq_cpu_put(policy);
 	}
+
+	for (i = 0; i < ARRAY_SIZE(zones); i++) {
+		tz = thermal_zone_get_zone_by_name(zones[i]);
+		if (!IS_ERR(tz) && !thermal_zone_get_temp(tz, &temp))
+			seq_printf(m, "%s %d, ", zones[i], temp / 1000);
+	}
+	seq_putc(m, '\n');
 
 	memset(top, 0, sizeof(top));
 	rcu_read_lock();
@@ -392,7 +449,7 @@ int surya_log_show(struct seq_file *m, struct pid_namespace *ns,
 	seq_puts(m, "== devices\n");
 	show_devices(m);
 	seq_puts(m, "== kernel\n");
-	show_kernel(m, false, 90, 60);
+	show_kernel(m, false, 200, 100);
 	seq_puts(m, "== sim\n");
 	show_kernel(m, true, 6, 4);
 	mutex_unlock(&show_lock);
