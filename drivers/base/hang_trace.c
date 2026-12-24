@@ -507,7 +507,8 @@ static void ht_check(int self, u64 now)
 
 	if (now < next_status)
 		return;
-	next_status = now + 10 * NSEC_PER_SEC;
+	/* Often while it can hang, seldom once the phone is up */
+	next_status = now + (now < 60 * NSEC_PER_SEC ? 10 : 300) * NSEC_PER_SEC;
 	pr_emerg("boot %u alive, initcall %ps%s, %u skipped\n",
 		 st.boots, cur_initcall,
 		 system_state >= SYSTEM_RUNNING ? " (all done)" : "",

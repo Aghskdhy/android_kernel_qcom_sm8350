@@ -471,7 +471,7 @@ static void sde_power_parse_ib_votes(struct platform_device *pdev,
 	rc = of_property_read_u32(pdev->dev.of_node,
 			"qcom,sde-min-core-ib-kbps", &tmp);
 	if (rc)
-		pr_err("error reading min core ib vote. rc=%d, np=%x\n", rc, pdev->dev.of_node);
+		pr_debug("error reading min core ib vote. rc=%d, np=%x\n", rc, pdev->dev.of_node);
 
 	phandle->ib_quota[SDE_POWER_HANDLE_DBUS_ID_MNOC] = (!rc ? tmp*1000 :
 							SDE_POWER_HANDLE_ENABLE_BUS_IB_QUOTA);
@@ -479,7 +479,7 @@ static void sde_power_parse_ib_votes(struct platform_device *pdev,
 	rc = of_property_read_u32(pdev->dev.of_node,
 			"qcom,sde-min-llcc-ib-kbps", &tmp);
 	if (rc)
-		pr_err("error reading min llcc ib vote. rc=%d\n", rc);
+		pr_debug("error reading min llcc ib vote. rc=%d\n", rc);
 
 	phandle->ib_quota[SDE_POWER_HANDLE_DBUS_ID_LLCC] = (!rc ? tmp*1000 :
 							SDE_POWER_HANDLE_ENABLE_BUS_IB_QUOTA);
@@ -487,7 +487,7 @@ static void sde_power_parse_ib_votes(struct platform_device *pdev,
 	rc = of_property_read_u32(pdev->dev.of_node,
 			"qcom,sde-min-dram-ib-kbps", &tmp);
 	if (rc)
-		pr_err("error reading min dram ib vote. rc=%d\n", rc);
+		pr_debug("error reading min dram ib vote. rc=%d\n", rc);
 
 	phandle->ib_quota[SDE_POWER_HANDLE_DBUS_ID_EBI] = (!rc ? tmp*1000 :
 							SDE_POWER_HANDLE_ENABLE_BUS_IB_QUOTA);
