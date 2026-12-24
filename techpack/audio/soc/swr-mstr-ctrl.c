@@ -3007,7 +3007,9 @@ static int swrm_probe(struct platform_device *pdev)
 	if (!swrm->is_always_on && swrm_request_hw_vote(swrm, LPASS_AUDIO_CORE, true))
 		dev_dbg(&pdev->dev, "%s: Audio HW Vote is failed\n", __func__);
 	mutex_lock(&swrm->mlock);
-	swrm_clk_request(swrm, true);
+	ret = swrm_clk_request(swrm, true);
+	if (ret)
+		dev_err(&pdev->dev, "%s: no clock, err %d\n", __func__, ret);
 	swrm->rd_fifo_depth = ((swr_master_read(swrm, SWRM_COMP_PARAMS)
 				& SWRM_COMP_PARAMS_RD_FIFO_DEPTH) >> 15);
 	swrm->wr_fifo_depth = ((swr_master_read(swrm, SWRM_COMP_PARAMS)
@@ -3036,6 +3038,9 @@ static int swrm_probe(struct platform_device *pdev)
 	}
 
 	mutex_unlock(&swrm->mlock);
+	dev_info(&pdev->dev, "master %d ready, hardware 0x%x, status 0x%x\n",
+		 swrm->master_id, swrm_hw_ver,
+		 swr_master_read(swrm, SWRM_COMP_STATUS));
 	INIT_WORK(&swrm->wakeup_work, swrm_wakeup_work);
 
 	if (pdev->dev.of_node)

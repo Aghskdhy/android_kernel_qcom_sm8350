@@ -3413,6 +3413,7 @@ static int wcd937x_bind(struct device *dev)
 		goto err_irq;
 	}
 
+	dev_info(dev, "WCD937X codec registered\n");
 	return ret;
 err_irq:
 	wcd_irq_exit(&wcd937x->irq_info, wcd937x->virq);
