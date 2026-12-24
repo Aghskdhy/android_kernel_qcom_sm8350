@@ -731,7 +731,7 @@ static int msm_decide_dt_node(
 		dprintk(VIDC_DBG,
 			"Failed to parser dt: sku_index %d res->sku_version - %d\n",
 			sku_index, res->sku_version);
-		return -EINVAL;
+		return -ENODEV;
 	}
 
 	return 0;

@@ -351,7 +351,9 @@ static int msm_vidc_initialize_core(struct platform_device *pdev,
 		return -EINVAL;
 	rc = read_platform_resources(core, pdev);
 	if (rc) {
-		dprintk(VIDC_ERR, "Failed to get platform resources\n");
+		/* There is a node per chip variant, only one of them fits */
+		if (rc != -ENODEV)
+			dprintk(VIDC_ERR, "Failed to get platform resources\n");
 		return rc;
 	}
 
