@@ -83,6 +83,16 @@
 			power-source = <0>;
 		};
 	};
+
+	reset_stat {
+		reset_stat_default: reset_stat_default {
+			pins = "gpio8";
+			function = "normal";
+			power-source = <1>;
+			output-low;
+			input-disable;
+		};
+	};
 };
 
 &soc {
@@ -319,3 +329,27 @@
 			<&dsi_nt36672c_tianma_fhd_video>;
 	};
 };
+
+&qupv3_se9_i2c {
+	status = "ok";
+
+	/* Speaker (0x4c) and earpiece (0x4d) amplifiers */
+	tas256x: tas256x@4c {
+		#sound-dai-cells = <0>;
+		compatible = "ti,tas256x";
+		reg = <0x4c>;
+		ti,left-channel = <0x4d>;
+		ti,right-channel = <0x4c>;
+		ti,channels = <2>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&reset_stat_default>;
+		ti,reset-gpio = <&pm6150l_gpios 8 GPIO_ACTIVE_LOW>;
+		ti,reset-gpio2 = <&tlmm 91 0>;
+		ti,irq-gpio = <&tlmm 58 0>;
+		ti,irq-gpio2 = <&tlmm 30 0>;
+		ti,iv-width = <16>;
+		ti,vbat-mon = <0>;
+	};
+};
+
+#include "sdmmagpie-audio-overlay.dtsi"

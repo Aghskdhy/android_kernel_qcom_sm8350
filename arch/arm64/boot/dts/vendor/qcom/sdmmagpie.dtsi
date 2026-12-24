@@ -40,6 +40,8 @@
 		sdhc0 = &sdhc_1;
 		sdhc1 = &sdhc_2;
 		ufshc1 = &ufshc_mem; /* Embedded UFS slot */
+		swr1 = &swr1;
+		swr2 = &swr2;
 	};
 
 	cpus {
@@ -1868,6 +1870,7 @@
 #include "display/sdmmagpie-sde.dtsi"
 #include "sdmmagpie-thermal.dtsi"
 #include "sdmmagpie-vidc.dtsi"
+#include "sdmmagpie-audio.dtsi"
 
 &pm6150_vadc {
 	rf_pa0_therm {
