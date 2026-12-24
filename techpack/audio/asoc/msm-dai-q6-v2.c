@@ -1597,6 +1597,10 @@ static int msm_dai_q6_auxpcm_prepare(struct snd_pcm_substream *substream,
 	}
 
 	afe_open(aux_dai_data->rx_pid, &dai_data->port_config, dai_data->rate);
+	rc = afe_send_port_island_mode(aux_dai_data->tx_pid);
+	if (rc)
+		dev_err(dai->dev, "%s: afe send island mode failed %d\n",
+			__func__, rc);
 	afe_open(aux_dai_data->tx_pid, &dai_data->port_config, dai_data->rate);
 	goto exit;
 
@@ -6102,6 +6106,44 @@ static int msm_mi2s_get_port_id(u32 mi2s_id, int stream, u16 *port_id)
 	return ret;
 }
 
+/*
+ * The DSP keeps the topology of a port that fails to start and then refuses to
+ * set it again, so that each later start fails as well. Stopping the port
+ * clears it. When the topology itself is what does not start, use the port
+ * without it.
+ */
+static int msm_dai_q6_mi2s_start(struct snd_soc_dai *dai, u16 port_id,
+				 struct msm_dai_q6_dai_data *dai_data)
+{
+	int rc;
+
+	rc = afe_port_start(port_id, &dai_data->port_config, dai_data->rate);
+	if (rc >= 0)
+		return rc;
+
+	dev_err(dai->dev, "port 0x%x does not start: %d, stop and try again\n",
+		port_id, rc);
+	afe_close(port_id);
+	rc = afe_port_start(port_id, &dai_data->port_config, dai_data->rate);
+	if (rc >= 0) {
+		dev_info(dai->dev, "port 0x%x started after a stop\n", port_id);
+		return rc;
+	}
+
+	dev_err(dai->dev, "port 0x%x does not start: %d, try without topology\n",
+		port_id, rc);
+	afe_close(port_id);
+	afe_set_cal_mode(port_id, AFE_CAL_MODE_NONE);
+	rc = afe_port_start(port_id, &dai_data->port_config, dai_data->rate);
+	afe_set_cal_mode(port_id, AFE_CAL_MODE_DEFAULT);
+	if (rc >= 0)
+		dev_info(dai->dev, "port 0x%x started without topology\n",
+			 port_id);
+	else
+		afe_close(port_id);
+	return rc;
+}
+
 static int msm_dai_q6_mi2s_prepare(struct snd_pcm_substream *substream,
 		struct snd_soc_dai *dai)
 {
@@ -6124,11 +6166,16 @@ static int msm_dai_q6_mi2s_prepare(struct snd_pcm_substream *substream,
 		dai->id, port_id, dai_data->channels, dai_data->rate);
 
 	if (!test_bit(STATUS_PORT_STARTED, dai_data->status_mask)) {
+		/* The DSP wants this before any other setting of the port */
+		rc = afe_send_port_island_mode(port_id);
+		if (rc)
+			dev_err(dai->dev, "%s: afe send island mode failed %d\n",
+				__func__, rc);
+
 		/* PORT START should be set if prepare called
 		 * in active state.
 		 */
-		rc = afe_port_start(port_id, &dai_data->port_config,
-				    dai_data->rate);
+		rc = msm_dai_q6_mi2s_start(dai, port_id, dai_data);
 		if (rc < 0)
 			dev_err(dai->dev, "fail to open AFE port 0x%x\n",
 				dai->id);
@@ -11707,6 +11754,12 @@ static int msm_dai_q6_tdm_prepare(struct snd_pcm_substream *substream,
 	group_ref = &tdm_group_ref[group_idx];
 
 	if (!test_bit(STATUS_PORT_STARTED, dai_data->status_mask)) {
+		/* The DSP wants this before any other setting of the port */
+		rc = afe_send_port_island_mode(dai->id);
+		if (rc)
+			dev_err(dai->dev, "%s: afe send island mode failed %d\n",
+				__func__, rc);
+
 		if (IS_TDM_INTERFACE(index) && (IS_FRACTIONAL(sample_rate))) {
 			rc = msm_lpass_audio_hw_vote_req(substream, true);
 			if (rc < 0) {
@@ -15719,6 +15772,12 @@ static int msm_dai_q6_cdc_dma_prepare(struct snd_pcm_substream *substream,
 	int rc = 0;
 
 	if (!test_bit(STATUS_PORT_STARTED, dai_data->status_mask)) {
+		/* The DSP wants this before any other setting of the port */
+		rc = afe_send_port_island_mode(dai->id);
+		if (rc)
+			dev_err(dai->dev, "%s: afe send island mode failed %d\n",
+				__func__, rc);
+
 		if ((dai->id == AFE_PORT_ID_WSA_CODEC_DMA_TX_0) &&
 			(dai_data->port_config.cdc_dma.data_format == 1))
 			dai_data->port_config.cdc_dma.data_format =

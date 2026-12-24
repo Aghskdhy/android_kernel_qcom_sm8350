@@ -3536,11 +3536,6 @@ int afe_send_port_island_mode(u16 port_id)
 				__func__, port_id);
 		return ret;
 	}
-	if (island_mode == AFE_ISLAND_MODE_DISABLE) {
-		pr_debug("%s: AFE port[%d] island mode is not enabled\n",
-			__func__, port_id);
-		return ret;
-	}
 	param_info.module_id = AFE_MODULE_AUDIO_DEV_INTERFACE;
 	param_info.instance_id = INSTANCE_ID_0;
 	param_info.param_id = AFE_PARAM_ID_ISLAND_CONFIG;
@@ -10355,6 +10350,13 @@ int afe_set_lpass_clk_cfg(int index, struct afe_clk_set *cfg)
 	}
 
 	memset(&param_hdr, 0, sizeof(param_hdr));
+
+	ret = afe_q6_interface_prepare();
+	if (ret != 0) {
+		pr_err_ratelimited("%s: Q6 interface prepare failed %d\n",
+				   __func__, ret);
+		return ret;
+	}
 
 	mutex_lock(&this_afe.afe_clk_lock);
 	param_hdr.module_id = AFE_MODULE_CLOCK_SET;
