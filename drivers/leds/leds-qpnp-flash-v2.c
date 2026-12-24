@@ -618,7 +618,7 @@ static int qpnp_flash_led_thermal_config(struct qpnp_flash_led *led)
 
 static int qpnp_flash_led_init_settings(struct qpnp_flash_led *led)
 {
-	int rc;
+	int rc, i;
 	u8 val = 0;
 
 	rc = qpnp_flash_led_headroom_config(led);
@@ -632,6 +632,10 @@ static int qpnp_flash_led_init_settings(struct qpnp_flash_led *led)
 	rc = qpnp_flash_led_strobe_config(led);
 	if (rc < 0)
 		return rc;
+
+	/* Automatic headroom for all LEDs, as in the 4.14 driver */
+	for (i = 0; i < led->num_fnodes; i++)
+		val |= 1 << led->fnode[i].id;
 
 	rc = qpnp_flash_led_write(led,
 				FLASH_LED_REG_HDRM_AUTO_MODE_CTRL(led->base),
