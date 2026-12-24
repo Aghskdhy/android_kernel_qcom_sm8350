@@ -19,6 +19,7 @@
 #include <linux/ktime.h>
 #include <linux/math64.h>
 #include <linux/mutex.h>
+#include <linux/power_supply.h>
 #include <linux/sched/cputime.h>
 #include <linux/sched/loadavg.h>
 #include <linux/sched/signal.h>
@@ -31,6 +32,7 @@
 #include <linux/uio.h>
 #include <linux/usb.h>
 #include <linux/utsname.h>
+#include <linux/workqueue.h>
 #include <sound/core.h>
 
 /*
@@ -492,6 +494,103 @@ static void show_kernel(struct seq_file *m, bool (*match)(const char *),
 	}
 }
 
+static bool is_battery_line(const char *s)
+{
+	return strstr(s, "surya_chg:");
+}
+
+/*
+ * What the charger, the battery and the gauge say. It goes to the kernel log
+ * when it changes and once a minute, so that the log shows when the charging
+ * stops and what the charger said then.
+ */
+#define CHG_PERIOD_S	10
+#define CHG_LEN		512
+
+struct chg_field {
+	const char *psy;
+	enum power_supply_property prop;
+	const char *name;
+};
+
+static const struct chg_field chg_fields[] = {
+	{ "usb", POWER_SUPPLY_PROP_PRESENT, "usb_present" },
+	{ "usb", POWER_SUPPLY_PROP_ONLINE, "usb_online" },
+	{ "usb", POWER_SUPPLY_PROP_USB_TYPE, "usb_real" },
+	{ "usb", POWER_SUPPLY_PROP_CURRENT_MAX, "usb_max_ua" },
+	{ "battery", POWER_SUPPLY_PROP_STATUS, "status" },
+	{ "battery", POWER_SUPPLY_PROP_CHARGE_TYPE, "chg_type" },
+	{ "battery", POWER_SUPPLY_PROP_HEALTH, "health" },
+	{ "battery", POWER_SUPPLY_PROP_PRESENT, "bat_present" },
+	{ "battery", POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT, "cool_state" },
+	{ "battery", POWER_SUPPLY_PROP_CURRENT_NOW, "bat_ua" },
+	{ "battery", POWER_SUPPLY_PROP_VOLTAGE_NOW, "bat_uv" },
+	{ "battery", POWER_SUPPLY_PROP_TEMP, "bat_temp" },
+	{ "battery", POWER_SUPPLY_PROP_CAPACITY, "bat_cap" },
+	{ "bms", POWER_SUPPLY_PROP_CAPACITY, "bms_cap" },
+};
+
+/* A "-" for what the driver does not give, a missing one is not an error */
+static void chg_format(char *buf, size_t len)
+{
+	union power_supply_propval val;
+	size_t i, ofs = 0;
+
+	buf[0] = '\0';
+	for (i = 0; i < ARRAY_SIZE(chg_fields); i++) {
+		const struct chg_field *f = &chg_fields[i];
+		struct power_supply *psy = power_supply_get_by_name(f->psy);
+		int rc = -ENODEV;
+
+		if (psy) {
+			rc = power_supply_get_property(psy, f->prop, &val);
+			power_supply_put(psy);
+		}
+		if (rc)
+			ofs += scnprintf(buf + ofs, len - ofs, " %s=-",
+					 f->name);
+		else
+			ofs += scnprintf(buf + ofs, len - ofs, " %s=%d",
+					 f->name, val.intval);
+	}
+}
+
+static char chg_last[CHG_LEN];	/* only the work touches it */
+static unsigned int chg_quiet;
+static struct delayed_work chg_work;
+
+static void chg_work_fn(struct work_struct *work)
+{
+	static char text[CHG_LEN];
+
+	chg_format(text, sizeof(text));
+	chg_quiet += CHG_PERIOD_S;
+	if (strcmp(text, chg_last) || chg_quiet >= 60) {
+		pr_info("surya_chg:%s\n", text);
+		strscpy(chg_last, text, sizeof(chg_last));
+		chg_quiet = 0;
+	}
+	queue_delayed_work(system_unbound_wq, &chg_work, CHG_PERIOD_S * HZ);
+}
+
+static int __init surya_chg_init(void)
+{
+	INIT_DELAYED_WORK(&chg_work, chg_work_fn);
+	queue_delayed_work(system_unbound_wq, &chg_work, CHG_PERIOD_S * HZ);
+	return 0;
+}
+late_initcall(surya_chg_init);
+
+/* The state now, and the changes */
+static void chg_show(struct seq_file *m)
+{
+	static char text[CHG_LEN];	/* under show_lock */
+
+	chg_format(text, sizeof(text));
+	seq_printf(m, "now:%s\n", text);
+	show_kernel(m, is_battery_line, 60, 60);
+}
+
 /* The threads that are stuck in the kernel */
 static void show_threads(struct seq_file *m)
 {
@@ -665,6 +764,8 @@ int surya_log_show(struct seq_file *m, struct pid_namespace *ns,
 	surya_log_typec(m);
 	usb_for_each_dev(m, show_usb_dev);
 	show_kernel(m, is_usb_line, 60, 100);
+	seq_puts(m, "== battery\n");
+	chg_show(m);
 	seq_puts(m, "== bluetooth\n");
 	show_kernel(m, is_bt_line, 40, 80);
 	n = READ_ONCE(bt_count);
