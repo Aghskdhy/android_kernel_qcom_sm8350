@@ -131,7 +131,8 @@
 		qcom,sde-sspp-linewidth = <2880>;
 		qcom,sde-wb-linewidth = <4096>;
 		qcom,sde-mixer-blendstages = <0xb>;
-		qcom,sde-highest-bank-bit = <0x1>;
+		/* DDR type (0: any) and bit, the 4.14 kernel had the bit only */
+		qcom,sde-highest-bank-bit = <0x0 0x1>;
 		qcom,sde-ubwc-version = <0x200>;
 		qcom,sde-panic-per-pipe;
 		qcom,sde-has-src-split;
