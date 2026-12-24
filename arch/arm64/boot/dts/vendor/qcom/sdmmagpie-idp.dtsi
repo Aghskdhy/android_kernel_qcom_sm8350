@@ -132,6 +132,10 @@
 	status = "ok";
 };
 
+&flash_led {
+	status = "okay";
+};
+
 &thermal_zones {
 	quiet-therm-step {
 		status = "disabled";

@@ -1869,6 +1869,8 @@
 #include "sdmmagpie-gpu.dtsi"
 #include "display/sdmmagpie-sde.dtsi"
 #include "sdmmagpie-thermal.dtsi"
+#include "sdmmagpie-bcl.dtsi"
+#include "sdmmagpie-devfreq.dtsi"
 #include "sdmmagpie-vidc.dtsi"
 #include "sdmmagpie-camera.dtsi"
 #include "sdmmagpie-audio.dtsi"
