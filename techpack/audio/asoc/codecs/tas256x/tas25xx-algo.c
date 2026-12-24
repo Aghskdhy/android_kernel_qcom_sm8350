@@ -258,7 +258,7 @@ static int tas25xx_get_profile(struct snd_kcontrol *pKcontrol,
 	pUcontrol->value.integer.value[0] = profile_id;
 
 	if ((profile_id < max_number_of_profiles) && (profile_id > -1))
-		pr_info("TI-SmartPA: %s: getting profile %s\n",
+		pr_debug("TI-SmartPA: %s: getting profile %s\n",
 			__func__, profile_index_text[profile_id]);
 
 	return 0;
@@ -412,7 +412,7 @@ static int tas25xx_get_re_left(struct snd_kcontrol *pKcontrol,
 	if (ret >= 0) {
 		pUcontrol->value.integer.value[0] = ret;
 		ret = 0;
-		pr_info("TI-SmartPA: %s: Getting Re %d\n", __func__, ret);
+		pr_debug("TI-SmartPA: %s: Getting Re %d\n", __func__, ret);
 	}
 
 	return ret;
@@ -448,7 +448,7 @@ static int tas25xx_get_f0_left(struct snd_kcontrol *pKcontrol,
 
 	if (ret >= 0) {
 		pUcontrol->value.integer.value[0] = ret;
-		pr_info("TI-SmartPA: %s: Getting F0 val=%d\n", __func__, ret);
+		pr_debug("TI-SmartPA: %s: Getting F0 val=%d\n", __func__, ret);
 		ret = 0;
 	}
 
@@ -485,7 +485,7 @@ static int tas25xx_get_q_left(struct snd_kcontrol *pKcontrol,
 
 	if (ret >= 0) {
 		pUcontrol->value.integer.value[0] = ret;
-		pr_info("TI-SmartPA: %s: Getting Q %d\n", __func__, ret);
+		pr_debug("TI-SmartPA: %s: Getting Q %d\n", __func__, ret);
 		ret = 0;
 	}
 
@@ -523,7 +523,7 @@ static int tas25xx_get_tv_left(struct snd_kcontrol *pKcontrol,
 
 	if (ret >= 0) {
 		pUcontrol->value.integer.value[0] = ret;
-		pr_info("TI-SmartPA: %s: Getting Tv %d\n", __func__, ret);
+		pr_debug("TI-SmartPA: %s: Getting Tv %d\n", __func__, ret);
 		ret = 0;
 	}
 
@@ -847,7 +847,7 @@ static int tas25xx_get_re_right(struct snd_kcontrol *pKcontrol,
 	if (ret >= 0) {
 		pUcontrol->value.integer.value[0] = ret;
 		ret = 0;
-		pr_info("TI-SmartPA: %s: Getting Re value=%d\n",
+		pr_debug("TI-SmartPA: %s: Getting Re value=%d\n",
 			__func__, ret);
 	}
 
@@ -861,7 +861,7 @@ static int tas25xx_get_f0_right(struct snd_kcontrol *pKcontrol,
 
 	if (ret >= 0) {
 		pUcontrol->value.integer.value[0] = ret;
-		pr_info("TI-SmartPA: %s: Getting F0 valu=%d\n", __func__, ret);
+		pr_debug("TI-SmartPA: %s: Getting F0 valu=%d\n", __func__, ret);
 		ret = 0;
 	}
 
@@ -875,7 +875,7 @@ static int tas25xx_get_q_right(struct snd_kcontrol *pKcontrol,
 
 	if (ret >= 0) {
 		pUcontrol->value.integer.value[0] = ret;
-		pr_info("TI-SmartPA: %s: Getting Q val=%d\n", __func__, ret);
+		pr_debug("TI-SmartPA: %s: Getting Q val=%d\n", __func__, ret);
 		ret = 0;
 	}
 
@@ -889,7 +889,7 @@ static int tas25xx_get_tv_right(struct snd_kcontrol *pKcontrol,
 
 	if (ret >= 0) {
 		pUcontrol->value.integer.value[0] = ret;
-		pr_info("TI-SmartPA: %s: Getting Tv %d\n", __func__, ret);
+		pr_debug("TI-SmartPA: %s: Getting Tv %d\n", __func__, ret);
 		ret = 0;
 	}
 

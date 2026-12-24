@@ -1361,17 +1361,17 @@ static void irq_work_routine(struct work_struct *work)
 
 			tas256x_interrupt_read(p_tas256x,
 				&irqreg, &irqreg2, channel_left);
-			dev_info(p_tas256x->dev, "IRQ reg is: %s %d, %d\n",
+			dev_dbg(p_tas256x->dev, "IRQ reg is: %s %d, %d\n",
 				__func__, irqreg, __LINE__);
 			tas256x_interrupt_read(p_tas256x,
 				&irqreg, &irqreg2, channel_right);
-			dev_info(p_tas256x->dev, "IRQ reg is: %s %d, %d\n",
+			dev_dbg(p_tas256x->dev, "IRQ reg is: %s %d, %d\n",
 				__func__, irqreg, __LINE__);
 
 #ifdef CONFIG_TAS256X_REGBIN_PARSER
 			tas256x_select_cfg_blk(p_tas256x, p_tas256x->profile_cfg_id,
 				TAS256X_BIN_BLK_PRE_POWER_UP);
-			dev_info(p_tas256x->dev, "IRQ reg is: %s tas256x_select_cfg_blk %d\n",
+			dev_dbg(p_tas256x->dev, "IRQ reg is: %s tas256x_select_cfg_blk %d\n",
 				__func__, __LINE__);
 
 #endif
@@ -1379,7 +1379,7 @@ static void irq_work_routine(struct work_struct *work)
 			if (n_result < 0)
 				goto reload;
 
-			dev_info(p_tas256x->dev, "set ICN to -80dB\n");
+			dev_dbg(p_tas256x->dev, "set ICN to -80dB\n");
 			n_result = tas256x_icn_data(p_tas256x, chn);
 
 			n_counter--;
@@ -1410,7 +1410,7 @@ static void irq_work_routine(struct work_struct *work)
 #ifdef CONFIG_TAS256X_REGBIN_PARSER
 		tas256x_select_cfg_blk(p_tas256x, p_tas256x->profile_cfg_id,
 			TAS256X_BIN_BLK_POST_POWER_UP);
-		dev_info(p_tas256x->dev, "IRQ reg is: %s tas256x_select_cfg_blk %d\n",
+		dev_dbg(p_tas256x->dev, "IRQ reg is: %s tas256x_select_cfg_blk %d\n",
 			__func__, __LINE__);
 #endif
 
@@ -1440,12 +1440,12 @@ static void init_work_routine(struct work_struct *work)
 #ifdef CONFIG_TAS256X_REGBIN_PARSER
 	tas256x_select_cfg_blk(p_tas256x, p_tas256x->profile_cfg_id,
 		TAS256X_BIN_BLK_PRE_POWER_UP);
-	dev_info(p_tas256x->dev, "IRQ reg is: %s tas256x_select_cfg_blk %d\n",
+	dev_dbg(p_tas256x->dev, "IRQ reg is: %s tas256x_select_cfg_blk %d\n",
 		__func__, __LINE__);
 #endif
 	nResult = tas256x_set_power_up(p_tas256x, channel_both);
 
-	//dev_info(p_tas256x->dev, "set ICN to -80dB\n");
+	//dev_dbg(p_tas256x->dev, "set ICN to -80dB\n");
 	nResult = tas256x_icn_data(p_tas256x, channel_both);
 
 	nResult = gpio_get_value(p_tas256x->devs[0]->mn_irq_gpio);
@@ -1455,7 +1455,7 @@ static void init_work_routine(struct work_struct *work)
 #ifdef CONFIG_TAS256X_REGBIN_PARSER
 	tas256x_select_cfg_blk(p_tas256x, p_tas256x->profile_cfg_id,
 		TAS256X_BIN_BLK_POST_POWER_UP);
-	dev_info(p_tas256x->dev, "IRQ reg is: %s tas256x_select_cfg_blk %d\n",
+	dev_dbg(p_tas256x->dev, "IRQ reg is: %s tas256x_select_cfg_blk %d\n",
 		__func__, __LINE__);
 #endif
 

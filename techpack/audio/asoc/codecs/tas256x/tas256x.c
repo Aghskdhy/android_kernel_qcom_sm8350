@@ -759,7 +759,7 @@ int tas256x_icn_data(struct tas256x_priv *p_tas256x, int ch)
 {
 	int n_result = 0;
 
-	pr_info("%s set ICN to -80dB\n", LOG_TAG);
+	pr_debug("%s set ICN to -80dB\n", LOG_TAG);
 	n_result = p_tas256x->bulk_write(p_tas256x, ch,
 		TAS256X_ICN_THRESHOLD_REG,
 		p_icn_threshold,
