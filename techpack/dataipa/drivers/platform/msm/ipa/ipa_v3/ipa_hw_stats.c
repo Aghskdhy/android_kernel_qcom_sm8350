@@ -1563,6 +1563,10 @@ int ipa_init_drop_stats(u32 pipe_bitmask)
 	if (!ipa3_ctx->hw_stats.enabled)
 		return 0;
 
+	/* IPA 4.2 has no room for the drop statistics */
+	if (!IPA_MEM_PART(stats_drop_size))
+		return 0;
+
 	/* reset driver's cache */
 	memset(&ipa3_ctx->hw_stats.drop, 0, sizeof(ipa3_ctx->hw_stats.drop));
 	ipa3_ctx->hw_stats.drop.init.enabled_bitmask = pipe_bitmask;

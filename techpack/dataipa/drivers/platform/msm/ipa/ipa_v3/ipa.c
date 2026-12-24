@@ -6884,7 +6884,8 @@ static int ipa3_pil_load_ipa_fws(const char *sub_sys)
 
 	ipa3_ctx->subsystem_get_retval = subsystem_get(sub_sys);
 	if (IS_ERR_OR_NULL(ipa3_ctx->subsystem_get_retval)) {
-		IPAERR("Unable to PIL load FW for sub_sys=%s\n", sub_sys);
+		/* Normal until /vendor/firmware_mnt is there, it is retried */
+		IPADBG("Unable to PIL load FW for sub_sys=%s\n", sub_sys);
 		return -EINVAL;
 	}
 
@@ -9238,7 +9239,7 @@ static int ipa_smmu_11ad_cb_probe(struct device *dev)
 	IPADBG("11AD CB probe: dev=%pK\n", dev);
 
 	if (!smmu_info.present[IPA_SMMU_CB_11AD]) {
-		IPAERR("11AD SMMU is disabled");
+		IPADBG("11AD SMMU is disabled\n");
 		return 0;
 	}
 
@@ -9979,6 +9980,13 @@ void ipa_pc_qmp_enable(void)
 	struct ipa3_pc_mbox_data *mbox_data = &ipa3_ctx->pc_mbox;
 
 	IPADBG("Enter\n");
+
+	/* Not every target has the mailbox of the power collapse */
+	if (!of_find_property(ipa3_ctx->master_pdev->dev.of_node, "mboxes",
+		NULL)) {
+		IPADBG("no mailbox\n");
+		return;
+	}
 
 	/* prepare the mailbox struct */
 	mbox_data->mbox_client.dev = &ipa3_ctx->master_pdev->dev;
