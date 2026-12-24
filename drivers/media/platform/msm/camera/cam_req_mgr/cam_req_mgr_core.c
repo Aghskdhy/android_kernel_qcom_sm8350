@@ -90,6 +90,19 @@ static int __cam_req_mgr_setup_payload(struct cam_req_mgr_core_workq *workq)
 	return rc;
 }
 
+static void __cam_req_mgr_destroy_workq(struct cam_req_mgr_core_workq **workq)
+{
+	void *task_data;
+
+	if (!*workq)
+		return;
+
+	/* Allocated by __cam_req_mgr_setup_payload(), shared by all tasks */
+	task_data = (*workq)->task.pool[0].payload;
+	cam_req_mgr_workq_destroy(workq);
+	kfree(task_data);
+}
+
 /**
  * __cam_req_mgr_find_pd_tbl()
  *
@@ -2943,7 +2956,7 @@ static int __cam_req_mgr_unlink(struct cam_req_mgr_core_link *link)
 	crm_timer_exit(&link->watchdog);
 
 	/* Destroy workq of link */
-	cam_req_mgr_workq_destroy(&link->workq);
+	__cam_req_mgr_destroy_workq(&link->workq);
 
 	/* Cleanup request tables and unlink devices */
 	__cam_req_mgr_destroy_link_info(link);
@@ -3114,7 +3127,7 @@ int cam_req_mgr_link(struct cam_req_mgr_ver_info *link_info)
 	rc = __cam_req_mgr_setup_payload(link->workq);
 	if (rc < 0) {
 		__cam_req_mgr_destroy_link_info(link);
-		cam_req_mgr_workq_destroy(&link->workq);
+		__cam_req_mgr_destroy_workq(&link->workq);
 		goto setup_failed;
 	}
 
@@ -3229,7 +3242,7 @@ int cam_req_mgr_link_v2(struct cam_req_mgr_ver_info *link_info)
 	rc = __cam_req_mgr_setup_payload(link->workq);
 	if (rc < 0) {
 		__cam_req_mgr_destroy_link_info(link);
-		cam_req_mgr_workq_destroy(&link->workq);
+		__cam_req_mgr_destroy_workq(&link->workq);
 		goto setup_failed;
 	}
 
