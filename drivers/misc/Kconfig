@@ -539,4 +539,6 @@ source "drivers/misc/cxl/Kconfig"
 source "drivers/misc/ocxl/Kconfig"
 source "drivers/misc/cardreader/Kconfig"
 source "drivers/misc/habanalabs/Kconfig"
+source "drivers/misc/aw8624_haptic/Kconfig"
+source "drivers/misc/drv2624_haptic/Kconfig"
 endmenu
