@@ -42,7 +42,7 @@ grep -q '^CONFIG_SERIAL_EARLYCON_SIMPLEFB=y' "$out/.config" && diag=1
 if [ "$4" ]; then
 	[ $diag = 1 ] || { echo "not a surya_diag.config build"; exit 1; }
 	# keeps /data, so that the next zip can be downloaded on the phone
-	pack diag34 "(DIAGNOSTIC 34)" 0
+	pack diag35 "(DIAGNOSTIC 35)" 0
 else
 	[ $diag = 0 ] || { echo "this is a surya_diag.config build"; exit 1; }
 	pack trial "(TRIAL)" 1
