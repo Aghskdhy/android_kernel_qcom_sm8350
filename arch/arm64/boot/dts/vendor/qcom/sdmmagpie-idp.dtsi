@@ -145,6 +145,24 @@
 #include <dt-bindings/iio/qcom,spmi-vadc.h>
 #include <dt-bindings/iio/qti_power_supply_iio.h>
 
+/*
+ * qpnp-flash-v2 (5.4) reads battery resistance, OCV, current and the
+ * charger flash trigger/active state through IIO. Without these channels
+ * the camera flash query fails (rc=-19, then -22 from the cached error).
+ */
+&flash_led {
+	io-channels = <&pm6150_qg PSY_IIO_RESISTANCE>,
+		      <&pm6150_qg PSY_IIO_VOLTAGE_OCV>,
+		      <&pm6150_qg PSY_IIO_CURRENT_NOW>,
+		      <&pm6150_charger PSY_IIO_FLASH_TRIGGER>,
+		      <&pm6150_charger PSY_IIO_FLASH_ACTIVE>;
+	io-channel-names = "rbatt",
+			   "voltage_ocv",
+			   "current_now",
+			   "flash_trigger",
+			   "flash_active";
+};
+
 &soc {
 	mtp_batterydata: qcom,battery-data {
 		qcom,batt-id-range-pct = <15>;
