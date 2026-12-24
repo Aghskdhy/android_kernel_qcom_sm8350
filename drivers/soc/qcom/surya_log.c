@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * /proc/<pid>/surya_log: why video, sound, the storage or the SIM does not work.
+ * /proc/<pid>/surya_log: why video, sound, the camera, NFC, the fingerprint
+ * reader, the storage or the SIM does not work.
  *
  * The log of Android can only be read with a bug report, which is hard to get
  * off the phone. All the log messages also go through /dev/pmsg0, so keep the
@@ -86,6 +87,10 @@ static const char * const media_tags[] = {
 	"NuPlayer", "OMX", "QC2", "Venc", "Vdec", "audio", "c2.", "gralloc",
 	"hal_audio", "msm8974", "qdgralloc", "soundtrigger", "tinyalsa", "vdec",
 	"vendor.audio", "vendor.qti", "video",
+	/* The camera, NFC, the fingerprint reader, infrared and thermal */
+	"CAM", "Cam", "CHIUSECASE", "ConsumerIr", "Fingerprint", "NfcService",
+	"NxpHal", "NxpNci", "NxpTml", "QCamera", "biometric", "cam", "fingerprint",
+	"gf_hal", "goodix", "libnfc", "mi_thermald", "thermal",
 };
 
 static bool wanted(const char *tag, const char *msg, int prio, u16 pid)
@@ -251,8 +256,31 @@ static bool is_sim_line(const char *s)
 	return strstr(s, "sim_diag: ") || strstr(s, "surya_sim_detect: ");
 }
 
+static bool is_camera_line(const char *s)
+{
+	return strstr(s, "CAM_ERR: ") || strstr(s, "CAM_WARN: ") ||
+		strstr(s, "CAM_INFO: ") || strstr(s, "wl2866d") ||
+		strstr(s, "cam_smmu") || strstr(s, "camss");
+}
+
+static bool is_other_line(const char *s)
+{
+	static const char * const words[] = {
+		"nq-nci", "nq_nci", "nfc", "goodix", "gf_", "fpc1020", "fpc_",
+		"ir-spi", "ir_spi", "rc rc", "lirc", "thermal_message",
+		"thermal-message",
+	};
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(words); i++)
+		if (strstr(s, words[i]))
+			return true;
+	return false;
+}
+
 /* Lines of the kernel log, the first @head and the last @tail that match */
-static void show_kernel(struct seq_file *m, bool sim, int head, int tail)
+static void show_kernel(struct seq_file *m, bool (*match)(const char *),
+			int head, int tail)
 {
 	static char line[512];	/* under show_lock */
 	struct kmsg_dumper dumper = { .active = true };
@@ -262,14 +290,14 @@ static void show_kernel(struct seq_file *m, bool sim, int head, int tail)
 	kmsg_dump_rewind(&dumper);
 	while (kmsg_dump_get_line(&dumper, false, line, sizeof(line) - 1, &len)) {
 		line[len] = '\0';
-		total += sim ? is_sim_line(line) : is_kernel_line(line);
+		total += match(line);
 	}
 
 	dumper.active = true;
 	kmsg_dump_rewind(&dumper);
 	while (kmsg_dump_get_line(&dumper, false, line, sizeof(line) - 1, &len)) {
 		line[len] = '\0';
-		if (!(sim ? is_sim_line(line) : is_kernel_line(line)))
+		if (!match(line))
 			continue;
 		n++;
 		if (n > head && n <= total - tail) {
@@ -356,7 +384,7 @@ static void show_cpu(struct seq_file *m)
 		u64 ns;
 	} top[NR_TOP];	/* under show_lock */
 	static const char * const zones[] = {
-		"battery", "quiet-therm-adc", "quiet-therm-step", "cpu-1-0-usr",
+		"battery", "nvm-therm-adc", "quiet-therm-adc", "quiet-therm-step", "cpu-1-0-usr",
 		"cpu-0-0-usr", "gpuss-0-usr",
 	};
 	struct thermal_zone_device *tz;
@@ -449,9 +477,13 @@ int surya_log_show(struct seq_file *m, struct pid_namespace *ns,
 	seq_puts(m, "== devices\n");
 	show_devices(m);
 	seq_puts(m, "== kernel\n");
-	show_kernel(m, false, 200, 100);
+	show_kernel(m, is_kernel_line, 200, 100);
+	seq_puts(m, "== camera\n");
+	show_kernel(m, is_camera_line, 100, 60);
+	seq_puts(m, "== nfc, fingerprint, infrared, thermal\n");
+	show_kernel(m, is_other_line, 40, 20);
 	seq_puts(m, "== sim\n");
-	show_kernel(m, true, 6, 4);
+	show_kernel(m, is_sim_line, 6, 4);
 	mutex_unlock(&show_lock);
 	return 0;
 }
