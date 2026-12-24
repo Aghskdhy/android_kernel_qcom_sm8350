@@ -4,16 +4,13 @@
  */
 
 /*
- * Slow the big cores down when the battery is almost empty, its voltage
- * drops or it delivers too much current, or the phone turns off suddenly.
+ * Slow the big cores down when the voltage of the battery drops or it delivers
+ * too much current, or the phone turns off suddenly.
+ *
+ * There is no limit for a low charge on purpose. The 4.14 device tree has one,
+ * but the driver of Xiaomi never applies it. Here it kept both big cores at
+ * their lowest frequency below 10 %.
  */
-
-&soc {
-	bcl_soc: bcl-soc {
-		compatible = "qcom,msm-bcl-soc";
-		#thermal-sensor-cells = <0>;
-	};
-};
 
 &thermal_zones {
 	pm6150-ibat-lvl0 {
@@ -124,34 +121,6 @@
 			};
 			ibat_cpu7 {
 				trip = <&bcl_lvl2>;
-				cooling-device = <&CPU7 THERMAL_MAX_LIMIT
-						THERMAL_MAX_LIMIT>;
-			};
-		};
-	};
-
-	socd {
-		polling-delay-passive = <100>;
-		polling-delay = <0>;
-		thermal-governor = "step_wise";
-		thermal-sensors = <&bcl_soc>;
-
-		trips {
-			socd_trip: socd-trip {
-				temperature = <90>;
-				hysteresis = <0>;
-				type = "passive";
-			};
-		};
-
-		cooling-maps {
-			socd_cpu6 {
-				trip = <&socd_trip>;
-				cooling-device = <&CPU6 THERMAL_MAX_LIMIT
-						THERMAL_MAX_LIMIT>;
-			};
-			socd_cpu7 {
-				trip = <&socd_trip>;
 				cooling-device = <&CPU7 THERMAL_MAX_LIMIT
 						THERMAL_MAX_LIMIT>;
 			};
