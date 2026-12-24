@@ -232,6 +232,22 @@ static void show_entry(struct seq_file *m, const struct entry *src)
 		   prio[e.prio & 7], e.text);
 }
 
+/* The codec: few lines, but all of them count when there is no sound card */
+static bool is_codec_line(const char *s)
+{
+	static const char * const words[] = {
+		"bolero", "-macro", "_macro", "swr", "wcd937x", "wcd_mbhc",
+		"mbhc", "lpi_pinctrl", "cdc_pinctrl", "cdc-pinctrl", "asoc-codec",
+		"sm6150-asoc", "q6core", "audio_ext_clk", "clk-rsc",
+	};
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(words); i++)
+		if (strstr(s, words[i]))
+			return true;
+	return false;
+}
+
 static bool is_kernel_line(const char *s)
 {
 	static const char * const words[] = {
@@ -245,6 +261,8 @@ static bool is_kernel_line(const char *s)
 	};
 	int i;
 
+	if (is_codec_line(s))
+		return false;
 	for (i = 0; i < ARRAY_SIZE(words); i++)
 		if (strstr(s, words[i]))
 			return true;
@@ -268,7 +286,9 @@ static bool is_other_line(const char *s)
 	static const char * const words[] = {
 		"nq-nci", "nq_nci", "nfc", "goodix", "gf_", "fpc1020", "fpc_",
 		"ir-spi", "ir_spi", "rc rc", "lirc", "thermal_message",
-		"thermal-message",
+		"thermal-message", "flash_led", "flash-led", "bcl", "devfreq",
+		"bwmon", "memlat", "-lat:", "osm-l3", "llcc", "ipa ", "ipa3", "ipa-",
+		"rmnet",
 	};
 	int i;
 
@@ -476,12 +496,14 @@ int surya_log_show(struct seq_file *m, struct pid_namespace *ns,
 	show_threads(m);
 	seq_puts(m, "== devices\n");
 	show_devices(m);
+	seq_puts(m, "== codec\n");
+	show_kernel(m, is_codec_line, 120, 40);
 	seq_puts(m, "== kernel\n");
-	show_kernel(m, is_kernel_line, 200, 100);
+	show_kernel(m, is_kernel_line, 160, 60);
 	seq_puts(m, "== camera\n");
 	show_kernel(m, is_camera_line, 100, 60);
-	seq_puts(m, "== nfc, fingerprint, infrared, thermal\n");
-	show_kernel(m, is_other_line, 40, 20);
+	seq_puts(m, "== nfc, fingerprint, infrared, thermal, scaling\n");
+	show_kernel(m, is_other_line, 60, 30);
 	seq_puts(m, "== sim\n");
 	show_kernel(m, is_sim_line, 6, 4);
 	mutex_unlock(&show_lock);
