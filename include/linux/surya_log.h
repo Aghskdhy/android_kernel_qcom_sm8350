@@ -27,6 +27,9 @@ void surya_log_decoded(const void *inst, u32 width, u32 height, u64 ts_us,
 		       unsigned long clk);
 void surya_log_commit(struct drm_atomic_state *state, ktime_t start,
 		      ktime_t ready);
+/* What the composer asks the display driver for */
+void surya_log_fb(u32 format, int error);
+void surya_log_atomic(int error);
 void surya_log_video(struct seq_file *m);
 int surya_log_show(struct seq_file *m, struct pid_namespace *ns,
 		   struct pid *pid, struct task_struct *task);
@@ -39,6 +42,8 @@ static inline void surya_log_decoded(const void *inst, u32 width, u32 height,
 				     u64 ts_us, unsigned long clk) { }
 static inline void surya_log_commit(struct drm_atomic_state *state,
 				    ktime_t start, ktime_t ready) { }
+static inline void surya_log_fb(u32 format, int error) { }
+static inline void surya_log_atomic(int error) { }
 #endif
 
 #endif

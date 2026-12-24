@@ -57,9 +57,12 @@
 #define NR_LAST		140
 #define NR_BT		120
 #define CRASH_LINES	14
+/* Lines that take turns count as repeated too */
+#define NR_REPEAT	4
 
 struct entry {
-	u32 ms;
+	u32 ms, last_ms;
+	u32 times;
 	char prio;
 	char text[TEXT_LEN];
 };
@@ -207,14 +210,39 @@ static void save_anr(const struct iov_iter *from)
 	mutex_unlock(&anr_lock);
 }
 
+/* The @i-th line of the ones that are not about Bluetooth */
+static struct entry *get_entry(unsigned int i)
+{
+	return i < NR_FIRST ? &first[i] : &last[(i - NR_FIRST) % NR_LAST];
+}
+
+/* A program that repeats itself must not push out the other lines */
+static bool is_repeated(const char *text, u32 ms)
+{
+	struct entry *e;
+	unsigned int i;
+
+	for (i = 1; i <= min_t(unsigned int, count, NR_REPEAT); i++) {
+		e = get_entry(count - i);
+		if (!strcmp(e->text, text)) {
+			e->times++;
+			e->last_ms = ms;
+			return true;
+		}
+	}
+	return false;
+}
+
 /* Called for each write to /dev/pmsg0, does not consume @from */
 void surya_log_pmsg(const struct iov_iter *from)
 {
 	struct iov_iter iter = *from;
+	static char text[TEXT_LEN];	/* under lock */
 	char buf[TEXT_LEN + OFS_TAG], *tag = buf + OFS_TAG, *msg;
 	struct entry *e;
 	unsigned long flags;
 	size_t len;
+	u32 ms;
 	u16 pid;
 
 	len = copy_from_iter(buf, min(iov_iter_count(&iter), sizeof(buf) - 1),
@@ -234,16 +262,19 @@ void surya_log_pmsg(const struct iov_iter *from)
 		save_anr(from);
 
 	spin_lock_irqsave(&lock, flags);
-	if (is_bt_tag(tag, buf[OFS_PRIO]))
+	ms = ktime_to_ms(ktime_get_boottime());
+	if (is_bt_tag(tag, buf[OFS_PRIO])) {
 		e = &bt[bt_count++ % NR_BT];
-	else if (!wanted(tag, msg, buf[OFS_PRIO], pid))
+	} else if (!wanted(tag, msg, buf[OFS_PRIO], pid)) {
 		e = NULL;
-	else if (count < NR_FIRST)
-		e = &first[count++];
-	else
-		e = &last[(count++ - NR_FIRST) % NR_LAST];
+	} else {
+		scnprintf(text, sizeof(text), "%s(%u): %s", tag, pid, msg);
+		clean(text);
+		e = is_repeated(text, ms) ? NULL : get_entry(count++);
+	}
 	if (e) {
-		e->ms = ktime_to_ms(ktime_get_boottime());
+		e->ms = ms;
+		e->times = 1;
 		e->prio = buf[OFS_PRIO];
 		scnprintf(e->text, sizeof(e->text), "%s(%u): %s", tag, pid,
 			  msg);
@@ -260,8 +291,12 @@ static void show_entry(struct seq_file *m, const struct entry *src)
 	spin_lock_irq(&lock);
 	e = *src;
 	spin_unlock_irq(&lock);
-	seq_printf(m, "%4u.%03u %c %s\n", e.ms / 1000, e.ms % 1000,
+	seq_printf(m, "%4u.%03u %c %s", e.ms / 1000, e.ms % 1000,
 		   prio[e.prio & 7], e.text);
+	if (e.times > 1)
+		seq_printf(m, " [x%u until %u.%03u]", e.times,
+			   e.last_ms / 1000, e.last_ms % 1000);
+	seq_putc(m, '\n');
 }
 
 /* The codec: few lines, but all of them count when there is no sound card */
@@ -320,6 +355,13 @@ static bool is_port_line(const char *s)
 	return strstr(s, "msm-dai-q6") || strstr(s, "DSP returned error") ||
 		strstr(s, "custom_topology") || strstr(s, "topology_id") ||
 		strstr(s, "lpass_cl") || strstr(s, "backend");
+}
+
+/* Why the display driver does not accept a layer */
+static bool is_display_line(const char *s)
+{
+	return strstr(s, "[sde error]") || strstr(s, "msm_drm") ||
+		strstr(s, "framebuffer") || strstr(s, "ae00000.qcom,mdss_mdp");
 }
 
 static bool is_kernel_line(const char *s)
@@ -611,6 +653,8 @@ int surya_log_show(struct seq_file *m, struct pid_namespace *ns,
 	}
 	seq_puts(m, "== video frames\n");
 	surya_log_video(m);
+	seq_puts(m, "== display\n");
+	show_kernel(m, is_display_line, 30, 60);
 	seq_puts(m, "== cpu\n");
 	show_cpu(m);
 	seq_puts(m, "== threads\n");

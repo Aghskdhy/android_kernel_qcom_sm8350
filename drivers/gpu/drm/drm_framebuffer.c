@@ -21,6 +21,7 @@
  */
 
 #include <linux/export.h>
+#include <linux/surya_log.h>
 #include <linux/uaccess.h>
 
 #include <drm/drm_atomic.h>
@@ -357,6 +358,7 @@ int drm_mode_addfb2(struct drm_device *dev,
 		return -EOPNOTSUPP;
 
 	fb = drm_internal_framebuffer_create(dev, r, file_priv);
+	surya_log_fb(r->pixel_format, PTR_ERR_OR_ZERO(fb));
 	if (IS_ERR(fb))
 		return PTR_ERR(fb);
 
