@@ -902,7 +902,7 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 			&soc_private->power_info);
 		if (rc) {
 			CAM_ERR(CAM_EEPROM, "failed rc %d", rc);
-			goto memdata_free;
+			goto ldo_down;
 		}
 
 		e_ctrl->cam_eeprom_state = CAM_EEPROM_CONFIG;
@@ -910,8 +910,13 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 		if (rc) {
 			CAM_ERR(CAM_EEPROM,
 				"read_eeprom_memory failed, rc = %d", rc);
-			cam_destroy_device_hdl(e_ctrl->bridge_intf.device_hdl);
-			CAM_ERR(CAM_EEPROM, "destroying the device hdl");
+			/* A second failure finds the handle already destroyed */
+			if (e_ctrl->bridge_intf.device_hdl != -1) {
+				cam_destroy_device_hdl(
+					e_ctrl->bridge_intf.device_hdl);
+				CAM_ERR(CAM_EEPROM,
+					"destroying the device hdl");
+			}
 
 			e_ctrl->bridge_intf.device_hdl = -1;
 			e_ctrl->bridge_intf.link_hdl = -1;
@@ -948,6 +953,8 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 
 power_down:
 	cam_eeprom_power_down(e_ctrl);
+ldo_down:
+	wl2866d_camera_power_down_eeprom();
 memdata_free:
 	vfree(e_ctrl->cal_data.mapdata);
 error:

@@ -233,6 +233,38 @@ static void cam_cci_dump_registers(struct cci_device *cci_dev,
 }
 #endif
 
+/*
+ * Tell a bus that something holds low from an interrupt that got lost: read
+ * the queue and the levels of the data and clock lines.
+ */
+static void cam_cci_log_timeout(struct cci_device *cci_dev,
+	enum cci_i2c_master_t master, enum cci_i2c_queue_t queue)
+{
+	struct cam_hw_soc_info *soc_info = &cci_dev->soc_info;
+	void __iomem *base = soc_info->reg_map[0].mem_base;
+	struct cam_soc_gpio_data *gpios = soc_info->gpio_data;
+	uint32_t offset = master * 0x200 + queue * 0x100;
+	int sda = -1, scl = -1;
+
+	if (gpios && gpios->cam_gpio_common_tbl &&
+		master * 2 + 1 < gpios->cam_gpio_common_tbl_size) {
+		sda = gpio_get_value(
+			gpios->cam_gpio_common_tbl[master * 2].gpio);
+		scl = gpio_get_value(
+			gpios->cam_gpio_common_tbl[master * 2 + 1].gpio);
+	}
+
+	CAM_ERR(CAM_CCI,
+		"cci %d master %d queue %d: sda %d scl %d irq 0x%x 0x%x words %u of %u cmd 0x%x report 0x%x",
+		soc_info->index, master, queue, sda, scl,
+		cam_io_r_mb(base + CCI_IRQ_STATUS_0_ADDR),
+		cam_io_r_mb(base + CCI_IRQ_STATUS_1_ADDR),
+		cam_io_r_mb(base + CCI_I2C_M0_Q0_CUR_WORD_CNT_ADDR + offset),
+		cam_io_r_mb(base + CCI_I2C_M0_Q0_EXEC_WORD_CNT_ADDR + offset),
+		cam_io_r_mb(base + CCI_I2C_M0_Q0_CUR_CMD_ADDR + offset),
+		cam_io_r_mb(base + CCI_I2C_M0_Q0_REPORT_STATUS_ADDR + offset));
+}
+
 static uint32_t cam_cci_wait(struct cci_device *cci_dev,
 	enum cci_i2c_master_t master,
 	enum cci_i2c_queue_t queue)
@@ -252,7 +284,7 @@ static uint32_t cam_cci_wait(struct cci_device *cci_dev,
 #ifdef DUMP_CCI_REGISTERS
 		cam_cci_dump_registers(cci_dev, master, queue);
 #endif
-		CAM_ERR(CAM_CCI, "wait for queue: %d", queue);
+		cam_cci_log_timeout(cci_dev, master, queue);
 		if (rc == 0)
 			rc = -ETIMEDOUT;
 		cam_cci_flush_queue(cci_dev, master);
