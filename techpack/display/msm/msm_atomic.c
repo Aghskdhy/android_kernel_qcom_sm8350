@@ -22,6 +22,7 @@
 #include "msm_kms.h"
 #include "sde_trace.h"
 #include <drm/drm_atomic_uapi.h>
+#include <linux/surya_log.h>
 
 #define MULTIPLE_CONN_DETECTED(x) (x > 1)
 
@@ -501,8 +502,10 @@ static void complete_commit(struct msm_commit *c)
 	struct drm_device *dev = state->dev;
 	struct msm_drm_private *priv = dev->dev_private;
 	struct msm_kms *kms = priv->kms;
+	ktime_t start = ktime_get(), ready;
 
 	drm_atomic_helper_wait_for_fences(dev, state, false);
+	ready = ktime_get();
 
 	kms->funcs->prepare_commit(kms, state);
 
@@ -527,6 +530,7 @@ static void complete_commit(struct msm_commit *c)
 	 */
 
 	msm_atomic_wait_for_commit_done(dev, state);
+	surya_log_commit(state, start, ready);
 
 	drm_atomic_helper_cleanup_planes(dev, state);
 

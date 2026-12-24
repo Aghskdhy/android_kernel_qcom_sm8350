@@ -11,6 +11,7 @@
  *
  */
 
+#include <linux/surya_log.h>
 #include <linux/jiffies.h>
 #include <linux/sched.h>
 #include <linux/slab.h>
@@ -2749,6 +2750,10 @@ static void handle_fbd(enum hal_command_response cmd, void *data)
 	if (inst->session_type == MSM_VIDC_DECODER) {
 		msm_comm_store_mark_data(&inst->fbd_data, vb->index,
 			fill_buf_done->mark_data, fill_buf_done->mark_target);
+		if (fill_buf_done->filled_len1)
+			surya_log_decoded(inst, inst->prop.width[CAPTURE_PORT],
+					  inst->prop.height[CAPTURE_PORT],
+					  time_usec, inst->core->curr_freq);
 	}
 	if (inst->session_type == MSM_VIDC_ENCODER) {
 		if (inst->max_filled_length < fill_buf_done->filled_len1)
