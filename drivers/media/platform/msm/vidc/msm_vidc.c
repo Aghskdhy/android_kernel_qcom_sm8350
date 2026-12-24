@@ -771,6 +771,12 @@ static int msm_vidc_queue_setup(struct vb2_queue *q,
 	struct hal_buffer_requirements *bufreq;
 	enum hal_buffer buffer_type;
 
+	/*
+	 * A client that asks for the default format (1920x1088) skips the
+	 * calculation of the plane sizes in s_fmt, and the size of extradata
+	 * can be unknown. This only sets the minimum length of the buffers of
+	 * the client, but vb2 refuses 0.
+	 */
 	if (!q || !num_buffers || !num_planes
 		|| !sizes || !q->drv_priv) {
 		dprintk(VIDC_ERR, "Invalid input, q = %pK, %pK, %pK\n",
@@ -805,7 +811,7 @@ static int msm_vidc_queue_setup(struct vb2_queue *q,
 			bufreq->buffer_count_actual = *num_buffers =
 				MIN_NUM_OUTPUT_BUFFERS;
 		for (i = 0; i < *num_planes; i++)
-			sizes[i] = inst->bufq[OUTPUT_PORT].plane_sizes[i];
+			sizes[i] = max(inst->bufq[OUTPUT_PORT].plane_sizes[i], 1U);
 
 		bufreq->buffer_count_actual = *num_buffers;
 		rc = msm_comm_set_buffer_count(inst,
@@ -839,7 +845,7 @@ static int msm_vidc_queue_setup(struct vb2_queue *q,
 				MIN_NUM_CAPTURE_BUFFERS;
 
 		for (i = 0; i < *num_planes; i++)
-			sizes[i] = inst->bufq[CAPTURE_PORT].plane_sizes[i];
+			sizes[i] = max(inst->bufq[CAPTURE_PORT].plane_sizes[i], 1U);
 
 		bufreq->buffer_count_actual = *num_buffers;
 		rc = msm_comm_set_buffer_count(inst,
