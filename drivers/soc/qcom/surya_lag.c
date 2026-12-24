@@ -23,11 +23,13 @@
 #include <linux/sched/loadavg.h>
 #include <linux/sched/signal.h>
 #include <linux/thermal.h>
+#include <linux/threads.h>
 #include <linux/workqueue.h>
 
 #define PERIOD_S	15
 #define NR_TOP		8
-#define NR_PIDS		4096
+/* All of them, two processes in one slot would count from their start */
+#define NR_PIDS		PID_MAX_DEFAULT
 #define NR_LAG_IRQS	1024
 #define NR_WAIT		8
 
