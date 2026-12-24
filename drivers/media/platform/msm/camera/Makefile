@@ -1,4 +1,9 @@
 subdir-ccflags-y += -I$(srctree)/drivers/media/platform/msm/camera/include/uapi
+ccflags-y += -I$(srctree)/$(src)/cam_core
+ccflags-y += -I$(srctree)/$(src)/cam_cpas/include
+ccflags-y += -I$(srctree)/$(src)/cam_req_mgr
+ccflags-y += -I$(srctree)/$(src)/cam_utils
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += camera_main.o
 obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_req_mgr/
 obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_utils/
 obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_core/

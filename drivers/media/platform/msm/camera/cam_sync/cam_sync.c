@@ -1131,7 +1131,7 @@ static struct platform_driver cam_sync_driver = {
 	},
 };
 
-static int __init cam_sync_init(void)
+int __init cam_sync_init(void)
 {
 	int rc;
 
@@ -1153,7 +1153,6 @@ static void __exit cam_sync_exit(void)
 	kfree(sync_dev);
 }
 
-module_init(cam_sync_init);
 module_exit(cam_sync_exit);
 MODULE_DESCRIPTION("Camera sync driver");
 MODULE_LICENSE("GPL v2");

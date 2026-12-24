@@ -164,6 +164,7 @@ int cam_bps_probe(struct platform_device *pdev)
 	rc = cam_bps_register_cpas(&bps_dev->soc_info,
 			core_info, bps_dev_intf->hw_idx);
 	if (rc < 0) {
+		cam_soc_util_release_platform_resource(&bps_dev->soc_info);
 		kfree(bps_dev->core_info);
 		kfree(bps_dev);
 		kfree(bps_dev_intf);
@@ -198,7 +199,7 @@ static struct platform_driver cam_bps_driver = {
 	},
 };
 
-static int __init cam_bps_init_module(void)
+int __init cam_bps_init_module(void)
 {
 	return platform_driver_register(&cam_bps_driver);
 }
@@ -208,7 +209,6 @@ static void __exit cam_bps_exit_module(void)
 	platform_driver_unregister(&cam_bps_driver);
 }
 
-module_init(cam_bps_init_module);
 module_exit(cam_bps_exit_module);
 MODULE_DESCRIPTION("CAM BPS driver");
 MODULE_LICENSE("GPL v2");

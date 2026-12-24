@@ -420,7 +420,8 @@ static int cam_cci_platform_probe(struct platform_device *pdev)
 	if (soc_info->index >= MAX_CCI) {
 		CAM_ERR(CAM_CCI, "Invalid index: %d max supported:%d",
 			soc_info->index, MAX_CCI-1);
-		goto cci_no_resource;
+		rc = -EINVAL;
+		goto cci_unregister_subdev;
 	}
 
 	g_cci_subdev[soc_info->index] = &new_cci_dev->v4l2_dev_str.sd;
@@ -450,6 +451,8 @@ static int cam_cci_platform_probe(struct platform_device *pdev)
 
 	return rc;
 cci_unregister_subdev:
+	if (soc_info->index < MAX_CCI)
+		g_cci_subdev[soc_info->index] = NULL;
 	cam_unregister_subdev(&(new_cci_dev->v4l2_dev_str));
 cci_no_resource:
 	kfree(new_cci_dev);
@@ -507,12 +510,12 @@ static int cam_cci_assign_fops(void)
 	return 0;
 }
 
-static int __init cam_cci_late_init(void)
+int __init cam_cci_late_init(void)
 {
 	return cam_cci_assign_fops();
 }
 
-static int __init cam_cci_init_module(void)
+int __init cam_cci_init_module(void)
 {
 	return platform_driver_register(&cci_driver);
 }
@@ -522,8 +525,6 @@ static void __exit cam_cci_exit_module(void)
 	platform_driver_unregister(&cci_driver);
 }
 
-module_init(cam_cci_init_module);
-late_initcall(cam_cci_late_init);
 module_exit(cam_cci_exit_module);
 MODULE_DESCRIPTION("MSM CCI driver");
 MODULE_LICENSE("GPL v2");

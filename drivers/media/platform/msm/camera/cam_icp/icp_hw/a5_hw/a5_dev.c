@@ -189,6 +189,7 @@ int cam_a5_probe(struct platform_device *pdev)
 	return 0;
 
 cpas_reg_failed:
+	cam_soc_util_release_platform_resource(&a5_dev->soc_info);
 init_soc_failure:
 match_err:
 	kfree(a5_dev->core_info);
@@ -219,7 +220,7 @@ static struct platform_driver cam_a5_driver = {
 	},
 };
 
-static int __init cam_a5_init_module(void)
+int __init cam_a5_init_module(void)
 {
 	return platform_driver_register(&cam_a5_driver);
 }
@@ -229,7 +230,6 @@ static void __exit cam_a5_exit_module(void)
 	platform_driver_unregister(&cam_a5_driver);
 }
 
-module_init(cam_a5_init_module);
 module_exit(cam_a5_exit_module);
 MODULE_DESCRIPTION("CAM A5 driver");
 MODULE_LICENSE("GPL v2");

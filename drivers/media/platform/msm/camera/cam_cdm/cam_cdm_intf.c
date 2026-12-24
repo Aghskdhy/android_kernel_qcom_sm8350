@@ -566,7 +566,7 @@ static struct platform_driver cam_cdm_intf_driver = {
 	},
 };
 
-static int __init cam_cdm_intf_init_module(void)
+int __init cam_cdm_intf_init_module(void)
 {
 	return platform_driver_register(&cam_cdm_intf_driver);
 }
@@ -576,7 +576,6 @@ static void __exit cam_cdm_intf_exit_module(void)
 	platform_driver_unregister(&cam_cdm_intf_driver);
 }
 
-module_init(cam_cdm_intf_init_module);
 module_exit(cam_cdm_intf_exit_module);
 MODULE_DESCRIPTION("MSM Camera CDM Intf driver");
 MODULE_LICENSE("GPL v2");

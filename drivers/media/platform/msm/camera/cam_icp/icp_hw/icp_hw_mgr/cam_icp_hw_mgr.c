@@ -5298,17 +5298,22 @@ static int cam_icp_mgr_init_devs(struct device_node *of_node)
 		child_dev_intf = (struct cam_hw_intf *)platform_get_drvdata(
 			child_pdev);
 		if (!child_dev_intf) {
-			CAM_ERR(CAM_ICP, "no child device");
 			of_node_put(child_node);
-			if (!icp_hw_mgr.ipe1_enable)
+			/* Only the second IPE is optional */
+			if (!icp_hw_mgr.ipe1_enable && !strcmp(name, "qcom,ipe1"))
 				continue;
+			CAM_ERR(CAM_ICP, "no child device %s", name);
+			rc = -ENODEV;
 			goto compat_hw_name_failed;
 		}
 		icp_hw_mgr.devices[child_dev_intf->hw_type]
 			[child_dev_intf->hw_idx] = child_dev_intf;
 
-		if (!child_dev_intf->hw_ops.process_cmd)
+		if (!child_dev_intf->hw_ops.process_cmd) {
+			of_node_put(child_node);
+			rc = -EINVAL;
 			goto compat_hw_name_failed;
+		}
 
 		of_node_put(child_node);
 	}
@@ -5596,8 +5601,11 @@ int cam_icp_hw_mgr_init(struct device_node *of_node, uint64_t *hw_mgr_hdl,
 	for (i = 0; i < CAM_ICP_CTX_MAX; i++)
 		mutex_init(&icp_hw_mgr.ctx_data[i].ctx_mutex);
 
-	cam_cpas_get_hw_info(&query.camera_family,
+	rc = cam_cpas_get_hw_info(&query.camera_family,
 		&query.camera_version, &query.cpas_version, &cam_caps);
+	if (rc)
+		goto dev_init_failed;
+
 	if (cam_caps & CPAS_IPE0_BIT)
 		icp_hw_mgr.ipe0_enable = true;
 	if (cam_caps & CPAS_IPE1_BIT)

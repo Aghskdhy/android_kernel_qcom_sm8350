@@ -126,7 +126,7 @@ int cam_vfe_init_soc_resources(struct cam_hw_soc_info *soc_info,
 	rc = cam_cpas_get_cpas_hw_version(&soc_private->cpas_version);
 	if (rc) {
 		CAM_ERR(CAM_ISP, "Error! Invalid cpas version rc=%d", rc);
-		goto free_soc_private;
+		goto release_soc;
 	}
 
 	switch (soc_private->cpas_version) {

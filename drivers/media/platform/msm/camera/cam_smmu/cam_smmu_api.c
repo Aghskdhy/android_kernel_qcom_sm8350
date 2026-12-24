@@ -549,12 +549,12 @@ static int cam_smmu_iommu_fault_handler(struct iommu_domain *domain,
 
 	cb_name = (char *)token;
 	/* Check whether it is in the table */
-	for (idx = 0; idx < iommu_cb_set.cb_num; idx++) {
+	for (idx = 0; idx < iommu_cb_set.cb_init_count; idx++) {
 		if (!strcmp(iommu_cb_set.cb_info[idx].name, cb_name))
 			break;
 	}
 
-	if (idx < 0 || idx >= iommu_cb_set.cb_num) {
+	if (idx < 0 || idx >= iommu_cb_set.cb_init_count) {
 		CAM_ERR(CAM_SMMU,
 			"Error: index is not valid, index = %d, token = %s",
 			idx, cb_name);
@@ -698,7 +698,7 @@ static int cam_smmu_create_add_handle_in_table(char *name,
 	int handle;
 
 	/* create handle and add in the iommu hardware table */
-	for (i = 0; i < iommu_cb_set.cb_num; i++) {
+	for (i = 0; i < iommu_cb_set.cb_init_count; i++) {
 		if (!strcmp(iommu_cb_set.cb_info[i].name, name)) {
 			mutex_lock(&iommu_cb_set.cb_info[i].lock);
 			if (iommu_cb_set.cb_info[i].handle != HANDLE_INIT) {
@@ -3581,7 +3581,7 @@ static struct platform_driver cam_smmu_driver = {
 	},
 };
 
-static int __init cam_smmu_init_module(void)
+int __init cam_smmu_init_module(void)
 {
 	cam_smmu_create_debugfs_entry();
 	return platform_driver_register(&cam_smmu_driver);
@@ -3592,7 +3592,6 @@ static void __exit cam_smmu_exit_module(void)
 	platform_driver_unregister(&cam_smmu_driver);
 }
 
-module_init(cam_smmu_init_module);
 module_exit(cam_smmu_exit_module);
 MODULE_DESCRIPTION("MSM Camera SMMU driver");
 MODULE_LICENSE("GPL v2");

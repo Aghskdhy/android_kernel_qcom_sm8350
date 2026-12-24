@@ -595,7 +595,11 @@ static struct platform_driver cam_ir_led_platform_driver = {
 	},
 };
 
-module_platform_driver(cam_ir_led_platform_driver);
+int __init cam_ir_led_driver_init(void)
+{
+	return platform_driver_register(&cam_ir_led_platform_driver);
+}
+
 
 MODULE_DESCRIPTION("CAM IR_LED");
 MODULE_LICENSE("GPL v2");

@@ -60,7 +60,7 @@ int cam_ife_csid_init_soc_resources(struct cam_hw_soc_info *soc_info,
 
 	rc = cam_ife_csid_get_dt_properties(soc_info);
 	if (rc < 0)
-		return rc;
+		goto free_soc_private;
 
 	/* Need to see if we want post process the clock list */
 

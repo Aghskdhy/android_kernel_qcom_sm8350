@@ -828,14 +828,9 @@ create_fail:
 	return rc;
 }
 
-static int __init cam_req_mgr_init(void)
+int __init cam_req_mgr_init(void)
 {
 	return platform_driver_register(&cam_req_mgr_driver);
-}
-
-static int __init cam_req_mgr_late_init(void)
-{
-	return cam_dev_mgr_create_subdev_nodes();
 }
 
 static void __exit cam_req_mgr_exit(void)
@@ -843,8 +838,6 @@ static void __exit cam_req_mgr_exit(void)
 	platform_driver_unregister(&cam_req_mgr_driver);
 }
 
-module_init(cam_req_mgr_init);
-late_initcall(cam_req_mgr_late_init);
 module_exit(cam_req_mgr_exit);
 MODULE_DESCRIPTION("Camera Request Manager");
 MODULE_LICENSE("GPL v2");
