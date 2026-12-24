@@ -50,14 +50,15 @@
 #define PRIO_DEBUG	3
 #define PRIO_INFO	4
 #define PRIO_WARN	5
+#define PRIO_ERROR	6
 
 #define TEXT_LEN	360
 #define ANR_LEN		2000
 #define NR_ANR		3
 #define NR_TOP		12
-#define NR_FIRST	60
-#define NR_LAST		140
-#define NR_BT		120
+#define NR_FIRST	200
+#define NR_LAST		800
+#define NR_BT		400
 #define CRASH_LINES	14
 /* Lines that take turns count as repeated too */
 #define NR_REPEAT	4
@@ -90,6 +91,14 @@ static const struct {
 	{ "FuseDaemon", PRIO_WARN },
 	{ "MediaProvider", PRIO_WARN },
 	{ "MediaService", PRIO_WARN },
+	/* The status bar, and the crashes and the drawing of all the apps */
+	{ "SystemUI", PRIO_WARN },
+	{ "SystemUIService", PRIO_WARN },
+	{ "StatusBar", PRIO_WARN },
+	{ "StatusBarIconController", PRIO_WARN },
+	{ "AndroidRuntime", PRIO_ERROR },
+	{ "SurfaceFlinger", PRIO_ERROR },
+	{ "WindowManager", PRIO_ERROR },
 };
 
 /* Video and sound, the start of the tag is enough */
@@ -588,7 +597,7 @@ static void chg_show(struct seq_file *m)
 
 	chg_format(text, sizeof(text));
 	seq_printf(m, "now:%s\n", text);
-	show_kernel(m, is_battery_line, 60, 60);
+	show_kernel(m, is_battery_line, 100, 100);
 }
 
 /* The threads that are stuck in the kernel */
@@ -753,7 +762,7 @@ int surya_log_show(struct seq_file *m, struct pid_namespace *ns,
 	seq_puts(m, "== video frames\n");
 	surya_log_video(m);
 	seq_puts(m, "== display\n");
-	show_kernel(m, is_display_line, 30, 60);
+	show_kernel(m, is_display_line, 100, 150);
 	seq_puts(m, "== cpu\n");
 	show_cpu(m);
 	seq_puts(m, "== threads\n");
@@ -763,28 +772,28 @@ int surya_log_show(struct seq_file *m, struct pid_namespace *ns,
 	seq_puts(m, "== usb\n");
 	surya_log_typec(m);
 	usb_for_each_dev(m, show_usb_dev);
-	show_kernel(m, is_usb_line, 60, 100);
+	show_kernel(m, is_usb_line, 150, 200);
 	seq_puts(m, "== battery\n");
 	chg_show(m);
 	seq_puts(m, "== bluetooth\n");
-	show_kernel(m, is_bt_line, 40, 80);
+	show_kernel(m, is_bt_line, 100, 150);
 	n = READ_ONCE(bt_count);
 	for (i = n > NR_BT ? n - NR_BT : 0; i < n; i++)
 		show_entry(m, &bt[i % NR_BT]);
 	seq_puts(m, "== lag\n");
-	show_kernel(m, is_lag_line, 24, 40);
+	show_kernel(m, is_lag_line, 60, 80);
 	seq_puts(m, "== codec\n");
-	show_kernel(m, is_codec_line, 120, 40);
+	show_kernel(m, is_codec_line, 300, 80);
 	seq_puts(m, "== dsp\n");
-	show_kernel(m, is_dsp_line, 60, 20);
+	show_kernel(m, is_dsp_line, 150, 40);
 	seq_puts(m, "== sound ports\n");
-	show_kernel(m, is_port_line, 60, 30);
+	show_kernel(m, is_port_line, 150, 60);
 	seq_puts(m, "== kernel\n");
-	show_kernel(m, is_kernel_line, 160, 60);
+	show_kernel(m, is_kernel_line, 400, 150);
 	seq_puts(m, "== camera\n");
-	show_kernel(m, is_camera_line, 100, 60);
+	show_kernel(m, is_camera_line, 300, 100);
 	seq_puts(m, "== nfc, fingerprint, infrared, thermal, scaling\n");
-	show_kernel(m, is_other_line, 60, 30);
+	show_kernel(m, is_other_line, 150, 60);
 	seq_puts(m, "== sim\n");
 	show_kernel(m, is_sim_line, 6, 4);
 	mutex_unlock(&show_lock);
