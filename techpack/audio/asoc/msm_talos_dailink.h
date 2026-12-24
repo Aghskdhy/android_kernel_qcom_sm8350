@@ -6,6 +6,13 @@
 
 #include <sound/soc.h>
 
+/* The TAS256x amplifiers are wired to tertiary MI2S, both directions */
+#ifdef CONFIG_SND_SOC_TAS256X
+#define TERT_MI2S_CODEC(stub_dai) COMP_CODEC("tas256x", "tas256x ASI1")
+#else
+#define TERT_MI2S_CODEC(stub_dai) COMP_CODEC("msm-stub-codec.1", stub_dai)
+#endif
+
 /* FE dai-links */
 SND_SOC_DAILINK_DEFS(multimedia1,
 	DAILINK_COMP_ARRAY(COMP_CPU("MultiMedia1")),
@@ -222,6 +229,11 @@ SND_SOC_DAILINK_DEFS(cpe_listen_service_ecpp,
 
 SND_SOC_DAILINK_DEFS(tert_mi2s_tx_hostless,
 	DAILINK_COMP_ARRAY(COMP_CPU("TERT_MI2S_TX_HOSTLESS")),
+	DAILINK_COMP_ARRAY(COMP_CODEC("snd-soc-dummy", "snd-soc-dummy-dai")),
+	DAILINK_COMP_ARRAY(COMP_PLATFORM("msm-pcm-hostless")));
+
+SND_SOC_DAILINK_DEFS(tert_mi2s_rx_hostless,
+	DAILINK_COMP_ARRAY(COMP_CPU("TERT_MI2S_RX_HOSTLESS")),
 	DAILINK_COMP_ARRAY(COMP_CODEC("snd-soc-dummy", "snd-soc-dummy-dai")),
 	DAILINK_COMP_ARRAY(COMP_PLATFORM("msm-pcm-hostless")));
 
@@ -1079,12 +1091,12 @@ SND_SOC_DAILINK_DEFS(sec_mi2s_tx,
 
 SND_SOC_DAILINK_DEFS(tert_mi2s_rx,
 	DAILINK_COMP_ARRAY(COMP_CPU("msm-dai-q6-mi2s.4")),
-	DAILINK_COMP_ARRAY(COMP_CODEC("msm-stub-codec.1", "msm-stub-rx")),
+	DAILINK_COMP_ARRAY(TERT_MI2S_CODEC("msm-stub-rx")),
 	DAILINK_COMP_ARRAY(COMP_PLATFORM("msm-pcm-routing")));
 
 SND_SOC_DAILINK_DEFS(tert_mi2s_tx,
 	DAILINK_COMP_ARRAY(COMP_CPU("msm-dai-q6-mi2s.5")),
-	DAILINK_COMP_ARRAY(COMP_CODEC("msm-stub-codec.1", "msm-stub-tx")),
+	DAILINK_COMP_ARRAY(TERT_MI2S_CODEC("msm-stub-tx")),
 	DAILINK_COMP_ARRAY(COMP_PLATFORM("msm-pcm-routing")));
 
 SND_SOC_DAILINK_DEFS(quat_mi2s_rx,

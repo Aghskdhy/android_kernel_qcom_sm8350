@@ -1331,6 +1331,28 @@ err:
 	return;
 }
 
+static int bolero_set_slew_rate(struct device *dev, const char *reg_prop,
+				const char *val_prop)
+{
+	void __iomem *base;
+	u32 reg, val;
+
+	if (of_property_read_u32(dev->of_node, reg_prop, &reg) ||
+	    of_property_read_u32(dev->of_node, val_prop, &val))
+		return 0;
+
+	base = ioremap(reg, 0x4);
+	if (!base) {
+		dev_err(dev, "%s: ioremap failed for %s\n", __func__,
+			reg_prop);
+		return -ENOMEM;
+	}
+	iowrite32(val, base);
+	iounmap(base);
+
+	return 0;
+}
+
 static int bolero_probe(struct platform_device *pdev)
 {
 	struct bolero_priv *priv;
@@ -1426,6 +1448,15 @@ static int bolero_probe(struct platform_device *pdev)
 		ret = 0;
 	}
 	priv->lpass_audio_hw_vote = lpass_audio_hw_vote;
+
+	/* update slew rate for tx/rx swr interface */
+	ret = bolero_set_slew_rate(&pdev->dev, "slew_rate_reg1",
+				   "slew_rate_val1");
+	if (!ret)
+		ret = bolero_set_slew_rate(&pdev->dev, "slew_rate_reg2",
+					   "slew_rate_val2");
+	if (ret)
+		return ret;
 
 	schedule_work(&priv->bolero_add_child_devices_work);
 	return 0;
