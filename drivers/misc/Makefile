@@ -67,3 +67,4 @@ obj-$(CONFIG_WIGIG_SENSING_SPI)	+= wigig_sensing.o
 obj-$(CONFIG_HISI_HIKEY_USB)	+= hisi_hikey_usb.o
 obj-$(CONFIG_AW8624_HAPTIC)	+= aw8624_haptic/
 obj-$(CONFIG_DRV2624_HAPTIC)	+= drv2624_haptic/
+obj-$(CONFIG_LDO_WL2866D)	+= wl2866d.o
