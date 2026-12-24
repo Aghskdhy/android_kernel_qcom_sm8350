@@ -152,6 +152,11 @@ int fastcvpd_video_send_cmd_hfi_queue(phys_addr_t *phys_addr,
 	local_cmd_msg.msg_ptr = (uint64_t)phys_addr;
 	local_cmd_msg.msg_ptr_len = size_in_bytes;
 	mutex_lock(&me->smd_mutex);
+	/* Do not share the memory with a DSP that is not there */
+	if (IS_ERR_OR_NULL(me->chan)) {
+		mutex_unlock(&me->smd_mutex);
+		return -ENODEV;
+	}
 	cmd_msg.msg_ptr = (uint64_t)phys_addr;
 	cmd_msg.msg_ptr_len = (size_in_bytes);
 	mutex_unlock(&me->smd_mutex);
@@ -244,13 +249,20 @@ int fastcvpd_video_shutdown(uint32_t session_flag)
 	int destVMperm[SRC_VM_NUM] = { PERM_READ | PERM_WRITE | PERM_EXEC };
 
 	local_cmd_msg.cmd_msg_type = FASTCVPD_VIDEO_SHUTDOWN;
+	/* Forget an answer that came after an earlier timeout */
+	reinit_completion(&work);
 	err = fastcvpd_send_cmd
 			 (&local_cmd_msg, sizeof(struct fastcvpd_cmd_msg));
-	if (err != 0)
+	if (err != 0) {
 		pr_err("%s: fastcvpd_send_cmd failed with err=%d\n",
 			__func__, err);
+		return err;
+	}
 
-	wait_for_completion(&work);
+	if (!wait_for_completion_timeout(&work, msecs_to_jiffies(1000))) {
+		pr_err("%s: wait timeout\n", __func__);
+		return -EBUSY;
+	}
 
 	mutex_lock(&me->smd_mutex);
 	me->video_shutdown = STATUS_SSR;
