@@ -763,6 +763,19 @@ static int lpi_pinctrl_probe(struct platform_device *pdev)
 
 	mutex_init(&state->slew_access_lock);
 
+	/* Get the LPASS core hw vote first, its provider can still be missing */
+	lpass_core_hw_vote = devm_clk_get(&pdev->dev, "lpass_core_hw_vote");
+	if (IS_ERR(lpass_core_hw_vote)) {
+		ret = PTR_ERR(lpass_core_hw_vote);
+		if (ret == -EPROBE_DEFER)
+			goto err_chip;
+		dev_dbg(&pdev->dev, "%s: clk get %s failed %d\n",
+			__func__, "lpass_core_hw_vote", ret);
+		lpass_core_hw_vote = NULL;
+		ret = 0;
+	}
+	state->lpass_core_hw_vote = lpass_core_hw_vote;
+
 	state->ctrl = devm_pinctrl_register(dev, pctrldesc, state);
 	if (IS_ERR(state->ctrl))
 		return PTR_ERR(state->ctrl);
@@ -797,17 +810,6 @@ static int lpi_pinctrl_probe(struct platform_device *pdev)
 			__func__, ret);
 		goto err_snd_evt;
 	}
-
-	/* Register LPASS core hw vote */
-	lpass_core_hw_vote = devm_clk_get(&pdev->dev, "lpass_core_hw_vote");
-	if (IS_ERR(lpass_core_hw_vote)) {
-		ret = PTR_ERR(lpass_core_hw_vote);
-		dev_dbg(&pdev->dev, "%s: clk get %s failed %d\n",
-			__func__, "lpass_core_hw_vote", ret);
-		lpass_core_hw_vote = NULL;
-		ret = 0;
-	}
-	state->lpass_core_hw_vote = lpass_core_hw_vote;
 
 	/* Register LPASS audio hw vote */
 	lpass_audio_hw_vote = devm_clk_get(&pdev->dev, "lpass_audio_hw_vote");

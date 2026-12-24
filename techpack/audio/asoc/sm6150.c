@@ -8097,6 +8097,28 @@ static const struct of_device_id sm6150_asoc_machine_of_match[]  = {
 	{},
 };
 
+/*
+ * The links of Bluetooth wait for its codec, which appears only when the ADSP
+ * brings the SLIMbus up. Do not let that keep the whole sound card away.
+ */
+#define MSM_BTFM_WAIT_MS	28000	/* since the boot */
+static struct device *msm_btfm_card_dev;
+static bool msm_btfm_skip;
+
+static void msm_btfm_timeout(struct work_struct *work)
+{
+	int ret;
+
+	if (codec_reg_done || READ_ONCE(msm_btfm_card_dev->driver))
+		return;
+	dev_warn(msm_btfm_card_dev,
+		 "no sound card yet, try without the Bluetooth codec\n");
+	msm_btfm_skip = true;
+	ret = device_attach(msm_btfm_card_dev);
+	dev_info(msm_btfm_card_dev, "without Bluetooth: %d\n", ret);
+}
+static DECLARE_DELAYED_WORK(msm_btfm_work, msm_btfm_timeout);
+
 static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 {
 	struct snd_soc_card *card = NULL;
@@ -8252,7 +8274,15 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 			dev_dbg(dev, "%s: No DT match wcn btfm interface\n",
 				__func__);
 		} else {
-			if (wcn_btfm_intf) {
+			if (wcn_btfm_intf && !msm_btfm_card_dev) {
+				u64 now = ktime_to_ms(ktime_get_boottime());
+
+				msm_btfm_card_dev = dev;
+				schedule_delayed_work(&msm_btfm_work,
+					msecs_to_jiffies(now < MSM_BTFM_WAIT_MS ?
+						MSM_BTFM_WAIT_MS - now : 5000));
+			}
+			if (wcn_btfm_intf && !msm_btfm_skip) {
 				memcpy(msm_sm6150_dai_links + total_links,
 					msm_wcn_be_dai_links,
 					sizeof(msm_wcn_be_dai_links));

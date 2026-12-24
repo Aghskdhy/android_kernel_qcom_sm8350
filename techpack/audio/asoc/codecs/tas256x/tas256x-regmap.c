@@ -1130,14 +1130,14 @@ static int tas2564_probe(struct tas256x_priv *p_tas256x,
 
 	tas256x_update_default_params(p_tas256x, chn);
 	if (chn == channel_left) {
-		ret = snd_soc_add_codec_controls(codec, tas256x_left_controls,
+		ret = snd_soc_add_component_controls(codec, tas256x_left_controls,
 			ARRAY_SIZE(tas256x_left_controls));
-		ret = snd_soc_add_codec_controls(codec, tas2564_left_controls,
+		ret = snd_soc_add_component_controls(codec, tas2564_left_controls,
 			ARRAY_SIZE(tas2564_left_controls));
 	} else if (chn == channel_right) {
-		ret = snd_soc_add_codec_controls(codec, tas256x_right_controls,
+		ret = snd_soc_add_component_controls(codec, tas256x_right_controls,
 			ARRAY_SIZE(tas256x_right_controls));
-		ret = snd_soc_add_codec_controls(codec, tas2564_right_controls,
+		ret = snd_soc_add_component_controls(codec, tas2564_right_controls,
 			ARRAY_SIZE(tas2564_right_controls));
 	} else {
 		dev_err(p_tas256x->dev, "Invalid Channel %d\n", chn);
@@ -1159,14 +1159,14 @@ static int tas2562_probe(struct tas256x_priv *p_tas256x,
 
 	tas256x_update_default_params(p_tas256x, chn);
 	if (chn == channel_left) {
-		ret = snd_soc_add_codec_controls(codec, tas256x_left_controls,
+		ret = snd_soc_add_component_controls(codec, tas256x_left_controls,
 			ARRAY_SIZE(tas256x_left_controls));
-		ret = snd_soc_add_codec_controls(codec, tas2562_left_controls,
+		ret = snd_soc_add_component_controls(codec, tas2562_left_controls,
 			ARRAY_SIZE(tas2562_left_controls));
 	} else if (chn == channel_right) {
-		ret = snd_soc_add_codec_controls(codec, tas256x_right_controls,
+		ret = snd_soc_add_component_controls(codec, tas256x_right_controls,
 			ARRAY_SIZE(tas256x_right_controls));
-		ret = snd_soc_add_codec_controls(codec, tas2562_right_controls,
+		ret = snd_soc_add_component_controls(codec, tas2562_right_controls,
 			ARRAY_SIZE(tas2562_right_controls));
 	} else {
 		dev_err(p_tas256x->dev, "Invalid Channel %d\n", chn);
@@ -1575,15 +1575,19 @@ static int tas256x_parse_dt(struct device *dev,
 
 	/*the device structures array*/
 	p_tas256x->devs =
-		kmalloc(p_tas256x->mn_channels * sizeof(struct tas_device *),
+		kcalloc(p_tas256x->mn_channels, sizeof(struct tas_device *),
 			GFP_KERNEL);
+	if (!p_tas256x->devs) {
+		rc = -ENOMEM;
+		goto EXIT;
+	}
 	for (i = 0; i < p_tas256x->mn_channels; i++) {
-		p_tas256x->devs[i] = kmalloc(sizeof(struct tas_device),
+		p_tas256x->devs[i] = kzalloc(sizeof(struct tas_device),
 					GFP_KERNEL);
 		if (p_tas256x->devs[i] == NULL) {
 			dev_err(p_tas256x->dev,
 			"%s:%u:kmalloc failed!\n", __func__, __LINE__);
-			rc = -1;
+			rc = -ENOMEM;
 			break;
 		}
 		p_tas256x->devs[i]->i2c = p_tas256x->client;
@@ -1709,8 +1713,11 @@ static int tas256x_i2c_probe(struct i2c_client *p_client,
 #endif
 	p_tas256x->mn_power_state = TAS256X_POWER_SHUTDOWN;
 
-	if (p_client->dev.of_node)
-		tas256x_parse_dt(&p_client->dev, p_tas256x);
+	if (p_client->dev.of_node) {
+		n_result = tas256x_parse_dt(&p_client->dev, p_tas256x);
+		if (n_result)
+			goto err;
+	}
 
 	for (i = 0; i < p_tas256x->mn_channels; i++) {
 		if (gpio_is_valid(p_tas256x->devs[i]->mn_reset_gpio)) {
@@ -1722,8 +1729,7 @@ static int tas256x_i2c_probe(struct i2c_client *p_client,
 					"%s: Failed to request gpio %d\n",
 					__func__,
 					p_tas256x->devs[i]->mn_reset_gpio);
-				n_result = -EINVAL;
-				goto err;
+				p_tas256x->devs[i]->mn_reset_gpio = -1;
 			}
 		}
 	}
@@ -1734,10 +1740,14 @@ static int tas256x_i2c_probe(struct i2c_client *p_client,
 	/* Reset the chip */
 	n_result = tas56x_software_reset(p_tas256x, channel_both);
 	if (n_result < 0) {
+		/*
+		 * The sound card waits for this codec. Without it the
+		 * microphones, the headphones and Bluetooth would be lost too.
+		 */
 		dev_err(&p_client->dev, "I2c fail, %d\n", n_result);
-		goto err;
+	} else {
+		dev_info(&p_client->dev, "After SW reset\n");
 	}
-	dev_info(&p_client->dev, "After SW reset\n");
 
 	for (i = 0; i < p_tas256x->mn_channels; i++) {
 		n_result = tas56x_get_chipid(p_tas256x,
@@ -1782,7 +1792,8 @@ static int tas256x_i2c_probe(struct i2c_client *p_client,
 					__func__, __LINE__,
 					p_tas256x->devs[i]->mn_addr,
 					p_tas256x->devs[i]->mn_irq_gpio);
-				goto err;
+				p_tas256x->devs[i]->mn_irq_gpio = -1;
+				continue;
 			}
 			gpio_direction_input(p_tas256x->devs[i]->mn_irq_gpio);
 			/*tas256x_dev_write(p_tas256x,
@@ -1806,7 +1817,9 @@ static int tas256x_i2c_probe(struct i2c_client *p_client,
 			if (n_result < 0) {
 				dev_err(p_tas256x->dev,
 					"request_irq failed, %d\n", n_result);
-				goto err;
+				gpio_free(p_tas256x->devs[i]->mn_irq_gpio);
+				p_tas256x->devs[i]->mn_irq_gpio = -1;
+				continue;
 			}
 			disable_irq_nosync(p_tas256x->devs[i]->mn_irq);
 		}

@@ -1319,8 +1319,10 @@ end:
 	if (ret < 0) {
 		if (p_tas256x->mn_err_code & (ERROR_DEVA_I2C_COMM | ERROR_DEVB_I2C_COMM))
 			failsafe(p_tas256x);
+		/* An error here would remove the whole sound card */
+		dev_err(p_tas256x->dev, "%s: failed %d\n", __func__, ret);
 	}
-	return ret;
+	return 0;
 }
 
 static void tas256x_codec_remove(struct snd_soc_component *codec)
@@ -1435,7 +1437,7 @@ static const struct snd_kcontrol_new tas256x_snd_controls[] = {
 		tas256x_set_icn_switch),
 };
 
-static const struct snd_soc_component_driver soc_codec_driver_tas256x = {
+static struct snd_soc_component_driver soc_codec_driver_tas256x = {
 	.probe			= tas256x_codec_probe,
 	.remove			= tas256x_codec_remove,
 	.read			= tas256x_codec_read,
@@ -1448,8 +1450,8 @@ static const struct snd_soc_component_driver soc_codec_driver_tas256x = {
 	.num_controls		= ARRAY_SIZE(tas256x_snd_controls),
 	.dapm_widgets		= tas256x_dapm_widgets_mono,
 	.num_dapm_widgets	= ARRAY_SIZE(tas256x_dapm_widgets_mono),
-	.dapm_routes		= tas256x_audio_map_stereo,
-	.num_dapm_routes	= ARRAY_SIZE(tas256x_audio_map_stereo),
+	.dapm_routes		= tas256x_audio_map_mono,
+	.num_dapm_routes	= ARRAY_SIZE(tas256x_audio_map_mono),
 };
 
 int tas256x_register_codec(struct tas256x_priv *p_tas256x)

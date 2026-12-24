@@ -45,8 +45,12 @@
 #define CHANNEL0        1
 #define CHANNEL1        2
 
+#ifndef TRUE
 #define TRUE            1
+#endif
+#ifndef FALSE
 #define FALSE           0
+#endif
 
 #define TAS_SA_GET_F0          3810
 #define TAS_SA_GET_Q           3811
