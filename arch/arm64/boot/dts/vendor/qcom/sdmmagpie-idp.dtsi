@@ -313,6 +313,16 @@
 	qcom,platform-reset-gpio = <&pm6150l_gpios 9 0>;
 };
 
+&qupv3_se11_spi {
+	status = "ok";
+	irled@1 {
+		compatible = "ir-spi-led";
+		reg = <1>;
+		duty-cycle = <30>;
+		spi-max-frequency = <1000000>;
+	};
+};
+
 &qupv3_se0_spi {
 	status = "ok";
 
@@ -355,6 +365,76 @@
 		ti,iv-width = <16>;
 		ti,vbat-mon = <0>;
 	};
+
+	/* Supplies of the cameras */
+	wl2866d@28 {
+		compatible = "longcheer,wl2866d";
+		reg = <0x28>;
+		vin1-supply = <&pm6150l_s8>;
+		vin2-supply = <&pm6150l_bob>;
+		en-gpio = <&pm6150l_gpios 1 0>;
+	};
+};
+
+&qupv3_se2_i2c {
+	status = "ok";
+	qcom,clk-freq-out = <1000000>;
+
+	nq@28 {
+		compatible = "qcom,nq-nci";
+		reg = <0x28>;
+		qcom,nq-irq = <&tlmm 37 0x00>;
+		qcom,nq-ven = <&tlmm 12 0x00>;
+		qcom,nq-firm = <&tlmm 36 0x00>;
+		qcom,nq-clkreq = <&tlmm 31 0x00>;
+		qcom,nq-esepwr = <&tlmm 22 0x00>;
+		interrupt-parent = <&tlmm>;
+		interrupts = <37 0>;
+		interrupt-names = "nfc_irq";
+		pinctrl-names = "nfc_active", "nfc_suspend";
+		pinctrl-0 = <&nfc_int_active &nfc_enable_active
+				&nfc_clk_req_active>;
+		pinctrl-1 = <&nfc_int_suspend &nfc_enable_suspend
+				&nfc_clk_req_suspend>;
+	};
+};
+
+&soc {
+	thermal-message {
+		board-sensor = "VIRTUAL-SENSOR";
+	};
+
+	/*
+	 * The board has one of these two sensors. The bootloader names it in
+	 * androidboot.fpsensor.
+	 */
+	goodix_fp {
+		compatible = "goodix,fingerprint";
+		interrupt-parent = <&tlmm>;
+		vcc_spi-supply = <&pm6150l_l7>;
+		vcc_ana-supply = <&pm6150l_l7>;
+		vdd_io-supply = <&pm6150l_l7>;
+		fp-gpio-irq = <&tlmm 89 0x00>;
+		fp-gpio-reset = <&tlmm 90 0x00>;
+	};
+
+	fpc1020 {
+		compatible = "fpc,fpc1020";
+		interrupt-parent = <&tlmm>;
+		interrupts = <89 0x0>;
+		fpc,gpio_rst = <&tlmm 90 0x0>;
+		fpc,gpio_irq = <&tlmm 89 0x0>;
+		vcc_spi-supply = <&pm6150l_l8>;
+		vdd_io-supply = <&pm6150l_l8>;
+		vdd_ana-supply = <&pm6150l_l8>;
+		pinctrl-names = "fpc1020_reset_reset",
+				"fpc1020_reset_active",
+				"fpc1020_irq_active";
+		pinctrl-0 = <&msm_gpio_90>;
+		pinctrl-1 = <&msm_gpio_90_output_high>;
+		pinctrl-2 = <&msm_gpio_89>;
+	};
 };
 
 #include "sdmmagpie-audio-overlay.dtsi"
+#include "sdmmagpie-camera-sensor-idp.dtsi"
