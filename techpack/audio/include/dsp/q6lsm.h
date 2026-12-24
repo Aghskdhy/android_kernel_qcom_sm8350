@@ -29,6 +29,15 @@
 typedef void (*lsm_app_cb)(uint32_t opcode, uint32_t token,
 		       uint32_t *payload, uint16_t client_size, void *priv);
 
+/*
+ * The interface of the 4.14 kernel, which the vendor image was built for, has
+ * one sound model for each stage and no field for the model id.
+ */
+static inline u32 q6lsm_model_id(const struct lsm_params_info_v2 *p_info)
+{
+	return 0;
+}
+
 struct lsm_sound_model {
 	dma_addr_t      phys;
 	void		*data;

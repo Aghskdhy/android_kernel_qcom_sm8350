@@ -738,7 +738,7 @@ static int msm_lsm_set_conf(struct snd_pcm_substream *substream,
 		if (rc) {
 			dev_err(rtd->dev,
 				"%s: get_conf_levels failed for snd_model %d, err = %d\n",
-				__func__, p_info->model_id, rc);
+				__func__, q6lsm_model_id(p_info), rc);
 			mutex_unlock(&lsm_dev->lock);
 			return rc;
 		}
@@ -804,7 +804,7 @@ static int msm_lsm_reg_model(struct snd_pcm_substream *substream,
 	size_t offset = sizeof(union param_hdrs);
 	struct lsm_client *client = prtd->lsm_client;
 
-	if (p_info->model_id != 0 &&
+	if (q6lsm_model_id(p_info) != 0 &&
 	    p_info->param_type == LSM_REG_MULTI_SND_MODEL) {
 		sm = kzalloc(sizeof(*sm), GFP_KERNEL);
 		if (sm == NULL) {
@@ -838,7 +838,7 @@ static int msm_lsm_reg_model(struct snd_pcm_substream *substream,
 			p_info->param_data, p_info->param_size)) {
 			dev_err(rtd->dev,
 				"%s: copy_from_user for snd_model %d failed, size = %d\n",
-				__func__, p_info->model_id, p_info->param_size);
+				__func__, q6lsm_model_id(p_info), p_info->param_size);
 			rc = -EFAULT;
 			goto err_copy;
 		}
@@ -850,15 +850,15 @@ static int msm_lsm_reg_model(struct snd_pcm_substream *substream,
 		if (rc) {
 			dev_err(rtd->dev,
 				"%s: Failed to register snd_model %d, err = %d\n",
-				__func__, p_info->model_id, rc);
+				__func__, q6lsm_model_id(p_info), rc);
 			goto err_copy;
 		}
 
 		client->num_sound_models++;
 		dev_dbg(rtd->dev,
 			"%s: registered snd_model: %d, total num of snd_model: %d\n",
-			__func__, p_info->model_id, client->num_sound_models);
-	} else if (p_info->model_id == 0 &&
+			__func__, q6lsm_model_id(p_info), client->num_sound_models);
+	} else if (q6lsm_model_id(p_info) == 0 &&
 		   p_info->param_type == LSM_REG_SND_MODEL) {
 		sm = &client->stage_cfg[stage_idx].sound_model;
 
@@ -900,14 +900,14 @@ static int msm_lsm_reg_model(struct snd_pcm_substream *substream,
 	} else {
 		dev_err(rtd->dev,
 			"%s: snd_model id %d is invalid for param type %d\n",
-			__func__, p_info->model_id, p_info->param_type);
+			__func__, q6lsm_model_id(p_info), p_info->param_type);
 	}
 	return rc;
 
 err_copy:
 	q6lsm_snd_model_buf_free(client, p_info, sm);
 err_buf_alloc:
-	if (p_info->model_id != 0) {
+	if (q6lsm_model_id(p_info) != 0) {
 		list_del(&sm->list);
 		kfree(sm);
 		sm = NULL;
@@ -925,7 +925,7 @@ static int msm_lsm_dereg_model(struct snd_pcm_substream *substream,
 	struct lsm_client *client = prtd->lsm_client;
 	int rc = 0;
 
-	if (p_info->model_id != 0 &&
+	if (q6lsm_model_id(p_info) != 0 &&
 		p_info->param_type == LSM_DEREG_MULTI_SND_MODEL) {
 
 		if(list_empty(&client->stage_cfg[p_info->stage_idx].sound_models)) {
@@ -939,13 +939,13 @@ static int msm_lsm_dereg_model(struct snd_pcm_substream *substream,
 				   list) {
 			dev_dbg(rtd->dev,
 				"%s: current snd_model: %d, looking for snd_model %d\n",
-				 __func__, sm->model_id, p_info->model_id);
-			if (sm->model_id == p_info->model_id)
+				 __func__, sm->model_id, q6lsm_model_id(p_info));
+			if (sm->model_id == q6lsm_model_id(p_info))
 				break;
 		}
 
-		if (sm->model_id == p_info->model_id) {
-			if (p_info->param_size != sizeof(p_info->model_id)) {
+		if (sm->model_id == q6lsm_model_id(p_info)) {
+			if (p_info->param_size != sizeof(u32)) {
 				rc = -EINVAL;
 				pr_err("%s: %s failed, p_info->param_size is invalid: %d\n",
 				       __func__,  "LSM_DEREG_MULTI_SND_MODEL",
@@ -958,7 +958,7 @@ static int msm_lsm_dereg_model(struct snd_pcm_substream *substream,
 			if (rc)
 				dev_err(rtd->dev,
 					"%s: Failed to deregister snd_model %d, err = %d\n",
-					__func__, p_info->model_id, rc);
+					__func__, q6lsm_model_id(p_info), rc);
 
 			q6lsm_snd_model_buf_free(client, p_info, sm);
 			list_del(&sm->list);
@@ -969,9 +969,9 @@ static int msm_lsm_dereg_model(struct snd_pcm_substream *substream,
 			rc = -EINVAL;
 			dev_err(rtd->dev,
 				"%s: Failed to find snd_model, invalid model_id %d\n",
-				__func__, p_info->model_id);
+				__func__, q6lsm_model_id(p_info));
 		}
-	} else if (p_info->model_id == 0 &&
+	} else if (q6lsm_model_id(p_info) == 0 &&
 		   p_info->param_type == LSM_DEREG_SND_MODEL) {
 		rc = q6lsm_set_one_param(client, p_info, NULL,
 					 LSM_DEREG_SND_MODEL);
@@ -986,7 +986,7 @@ static int msm_lsm_dereg_model(struct snd_pcm_substream *substream,
 		rc = -EINVAL;
 		dev_err(rtd->dev,
 			"%s: snd_model id %d is invalid for param type %d\n",
-			__func__, p_info->model_id, p_info->param_type);
+			__func__, q6lsm_model_id(p_info), p_info->param_type);
 	}
 
 	return rc;
@@ -1996,7 +1996,6 @@ struct lsm_params_info_v2_32 {
 	uint32_t param_type;
 	u16 instance_id;
 	u16 stage_idx;
-	u32 model_id;
 };
 
 struct lsm_params_get_info_32 {
@@ -2384,8 +2383,6 @@ static int msm_lsm_ioctl_compat(struct snd_pcm_substream *substream,
 
 				p_info.instance_id = INSTANCE_ID_0;
 				p_info.stage_idx = LSM_STAGE_INDEX_FIRST;
-				p_info.model_id = 0;
-
 				p_info_32++;
 			} else {
 				p_info.module_id = p_info_v2_32->module_id;
@@ -2396,14 +2393,6 @@ static int msm_lsm_ioctl_compat(struct snd_pcm_substream *substream,
 
 				p_info.instance_id = p_info_v2_32->instance_id;
 				p_info.stage_idx = p_info_v2_32->stage_idx;
-				/* set sound model id to 0 for backward compatibility */
-				p_info.model_id = 0;
-
-				if (LSM_REG_MULTI_SND_MODEL == p_info_v2_32->param_type ||
-				    LSM_DEREG_MULTI_SND_MODEL == p_info_v2_32->param_type ||
-				    LSM_MULTI_SND_MODEL_CONFIDENCE_LEVELS ==
-								p_info_v2_32->param_type)
-					p_info.model_id = p_info_v2_32->model_id;
 
 				p_info_v2_32++;
 			}
@@ -2707,19 +2696,10 @@ static int msm_lsm_ioctl(struct snd_pcm_substream *substream,
 
 				info_v2.instance_id = INSTANCE_ID_0;
 				info_v2.stage_idx = LSM_STAGE_INDEX_FIRST;
-				info_v2.model_id = 0;
 
 				ptr_info_v2 = &info_v2;
 				temp_ptr_info++;
 			} else {
-				if (LSM_REG_MULTI_SND_MODEL != temp_ptr_info_v2->param_type ||
-				    LSM_DEREG_MULTI_SND_MODEL !=
-								temp_ptr_info_v2->param_type ||
-				    LSM_MULTI_SND_MODEL_CONFIDENCE_LEVELS !=
-								temp_ptr_info_v2->param_type) {
-					/* set sound model id to 0 for backward compatibility */
-					temp_ptr_info_v2->model_id = 0;
-				}
 				/*
 				 * Just copy the pointer as user
 				 * already provided sound model id

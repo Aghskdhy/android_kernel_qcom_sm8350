@@ -1065,7 +1065,7 @@ void q6lsm_sm_set_param_data(struct lsm_client *client,
 	param_hdr.param_id = p_info->param_id;
 	param_hdr.param_size = p_info->param_size;
 
-	sm->model_id = p_info->model_id;
+	sm->model_id = q6lsm_model_id(p_info);
 
 	ret = q6lsm_pack_params(sm->data, &param_hdr,
 				NULL, offset, LSM_SESSION_CMD_SET_PARAMS_V2);
@@ -2223,7 +2223,7 @@ int q6lsm_snd_model_buf_alloc(struct lsm_client *client, size_t len,
 			      struct lsm_sound_model *sm)
 {
 	int rc = -EINVAL, stage_idx = p_info->stage_idx;
-	int model_id = p_info->model_id;
+	int model_id = q6lsm_model_id(p_info);
 	size_t total_mem = 0;
 
 	if (!client)
@@ -2431,7 +2431,7 @@ int q6lsm_set_one_param(struct lsm_client *client,
 		param_info.param_id = p_info->param_id;
 		rc = q6lsm_send_confidence_levels(
 			client, &param_info, LSM_SESSION_CMD_SET_PARAMS_V2,
-			p_info->model_id);
+			q6lsm_model_id(p_info));
 		if (rc)
 			pr_err("%s: %s cmd failed, rc %d\n",
 				 __func__,
@@ -2480,8 +2480,8 @@ int q6lsm_set_one_param(struct lsm_client *client,
 					    &client->stage_cfg[p_info->stage_idx].sound_models,
 					    list) {
 				pr_debug("%s: current snd_model: %d, looking for snd_model %d\n",
-					__func__, sm->model_id, p_info->model_id);
-				if (sm->model_id == p_info->model_id)
+					__func__, sm->model_id, q6lsm_model_id(p_info));
+				if (sm->model_id == q6lsm_model_id(p_info))
 					break;
 			}
 		} else {
@@ -2520,9 +2520,11 @@ int q6lsm_set_one_param(struct lsm_client *client,
 		param_info.param_size = 0;
 
 		if (param_type == LSM_DEREG_MULTI_SND_MODEL) {
+			u32 model_id = q6lsm_model_id(p_info);
+
 			param_info.param_size = p_info->param_size;
 			rc = q6lsm_pack_and_set_params(client, &param_info,
-							(uint8_t *)&p_info->model_id,
+							(uint8_t *)&model_id,
 							LSM_SESSION_CMD_SET_PARAMS_V2);
 		} else {
 			rc = q6lsm_pack_and_set_params(client, &param_info, NULL,
