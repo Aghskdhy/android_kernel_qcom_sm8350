@@ -64,7 +64,7 @@ struct entry {
 
 static struct entry first[NR_FIRST], last[NR_LAST];
 static unsigned int count, crash_left;
-/* Reports of an app that hangs, with the CPU usage */
+/* Reports of apps that hang, with the CPU usage */
 static char anr[NR_ANR][ANR_LEN];
 static unsigned int anr_count;
 static u16 crash_pid;
@@ -202,8 +202,7 @@ void surya_log_pmsg(const struct iov_iter *from)
 		return;
 	memcpy(&pid, buf + OFS_PID, sizeof(pid));
 
-	if (!strcmp(tag, "ActivityManager") && !strncmp(msg, "ANR in", 6) &&
-	    strstr(msg, "media"))
+	if (!strcmp(tag, "ActivityManager") && !strncmp(msg, "ANR in", 6))
 		save_anr(from);
 
 	spin_lock_irqsave(&lock, flags);
@@ -248,6 +247,11 @@ static bool is_codec_line(const char *s)
 	return false;
 }
 
+static bool is_lag_line(const char *s)
+{
+	return strstr(s, "surya_lag");
+}
+
 static bool is_kernel_line(const char *s)
 {
 	static const char * const words[] = {
@@ -261,7 +265,7 @@ static bool is_kernel_line(const char *s)
 	};
 	int i;
 
-	if (is_codec_line(s))
+	if (is_codec_line(s) || is_lag_line(s))
 		return false;
 	for (i = 0; i < ARRAY_SIZE(words); i++)
 		if (strstr(s, words[i]))
@@ -481,7 +485,7 @@ int surya_log_show(struct seq_file *m, struct pid_namespace *ns,
 	for (; i < n; i++)
 		show_entry(m, &last[(i - NR_FIRST) % NR_LAST]);
 
-	seq_printf(m, "== %u hangs of media apps\n", anr_count);
+	seq_printf(m, "== %u hangs of apps\n", anr_count);
 	for (i = 0; i < min_t(unsigned int, anr_count, NR_ANR); i++) {
 		static char text[ANR_LEN];	/* under show_lock */
 
@@ -496,6 +500,8 @@ int surya_log_show(struct seq_file *m, struct pid_namespace *ns,
 	show_threads(m);
 	seq_puts(m, "== devices\n");
 	show_devices(m);
+	seq_puts(m, "== lag\n");
+	show_kernel(m, is_lag_line, 24, 40);
 	seq_puts(m, "== codec\n");
 	show_kernel(m, is_codec_line, 120, 40);
 	seq_puts(m, "== kernel\n");

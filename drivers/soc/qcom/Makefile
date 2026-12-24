@@ -126,7 +126,7 @@ obj-$(CONFIG_DUMP_XBL_LOG) += dump_boot_log.o
 obj-$(CONFIG_QCOM_CX_IPEAK) += cx_ipeak.o
 obj-$(CONFIG_SURYA_SIM_DETECT) += surya_sim_detect.o
 obj-$(CONFIG_SURYA_SIM_DIAG) += surya_sim_diag.o
-obj-$(CONFIG_SURYA_LOG) += surya_log.o
+obj-$(CONFIG_SURYA_LOG) += surya_log.o surya_lag.o
 # GNSS driver
 obj-$(CONFIG_GNSS_SIRF)		+= gnsssirf/
 obj-$(CONFIG_MSM_SEB) += slate_events_bridge.o
