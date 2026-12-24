@@ -569,4 +569,10 @@ static inline int thermal_generate_netlink_event(struct thermal_zone_device *tz,
 }
 #endif
 
+#ifdef CONFIG_THERMAL_MESSAGE
+void thermal_message_panel_event(int blank);
+#else
+static inline void thermal_message_panel_event(int blank) { }
+#endif
+
 #endif /* __THERMAL_H__ */

@@ -13,6 +13,8 @@
 #include <linux/device.h>
 #include <linux/thermal.h>
 
+extern struct class thermal_class;
+
 /* Initial state of a cooling device during binding */
 #define THERMAL_NO_TARGET -1UL
 

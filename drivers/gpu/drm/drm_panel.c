@@ -23,6 +23,7 @@
 
 #include <linux/err.h>
 #include <linux/module.h>
+#include <linux/thermal.h>
 
 #include <drm/drm_crtc.h>
 #include <drm/drm_panel.h>
@@ -284,6 +285,11 @@ EXPORT_SYMBOL_GPL(drm_panel_notifier_unregister);
 int drm_panel_notifier_call_chain(struct drm_panel *panel,
 	unsigned long val, void *v)
 {
+	struct drm_panel_notifier *evdata = v;
+
+	if (val == DRM_PANEL_EVENT_BLANK && evdata && evdata->data)
+		thermal_message_panel_event(*(int *)evdata->data);
+
 	return blocking_notifier_call_chain(&panel->nh, val, v);
 }
 EXPORT_SYMBOL_GPL(drm_panel_notifier_call_chain);
