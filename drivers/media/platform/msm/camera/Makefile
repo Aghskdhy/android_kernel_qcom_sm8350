@@ -1,0 +1,14 @@
+subdir-ccflags-y += -I$(srctree)/drivers/media/platform/msm/camera/include/uapi
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_req_mgr/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_utils/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_core/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_sync/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_smmu/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_cpas/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_cdm/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_isp/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_sensor_module/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_icp/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_jpeg/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_fd/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_lrme/

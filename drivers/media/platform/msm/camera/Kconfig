@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config SPECTRA_CAMERA_SDMMAGPIE
+	bool "Qualcomm Technologies, Inc. Spectra camera of SDMMAGPIE"
+	depends on ARCH_SDMMAGPIE && VIDEO_V4L2 && I2C
+	select VIDEO_V4L2_SUBDEV_API
+	help
+	  Camera driver stack (sensors, IFE and post processing) of the 4.14
+	  kernels of SDMMAGPIE, with the interface that its user space expects.
