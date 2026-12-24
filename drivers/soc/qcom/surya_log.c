@@ -79,7 +79,9 @@ static const struct {
 	const char *tag;
 	int prio;
 } tags[] = {
-	{ "vold", PRIO_WARN },
+	{ "vold", PRIO_INFO },
+	{ "StorageManagerService", PRIO_INFO },
+	{ "TI-SmartPA", PRIO_DEBUG },
 	{ "FuseDaemon", PRIO_WARN },
 	{ "MediaProvider", PRIO_WARN },
 	{ "MediaService", PRIO_WARN },
@@ -87,6 +89,7 @@ static const struct {
 
 /* Video and sound, the start of the tag is enough */
 static const char * const media_tags[] = {
+	"adsprpc", "vendor.adsprpc", "vendor/qcom/proprietary/adsprpc",
 	"ACDB", "ACodec", "APM", "AudioFlinger", "AudioTrack", "C2", "CCodec",
 	"Codec2", "DefaultAudioSink", "ExoPlayer", "MediaCodec", "MediaPlayer",
 	"NuPlayer", "OMX", "QC2", "Venc", "Vdec", "audio", "c2.", "gralloc",
@@ -296,6 +299,29 @@ static bool is_bt_line(const char *s)
 	return false;
 }
 
+/* What the DSP needs to load its modules from files */
+static bool is_dsp_line(const char *s)
+{
+	static const char * const words[] = {
+		"adsprpc", "ADSPRPC", "fastrpc", "servloc", "service-notifier",
+		"audio_notifier", "audio_pdr", "sysmon", "subsys-pil", "pil-q6",
+	};
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(words); i++)
+		if (strstr(s, words[i]))
+			return true;
+	return false;
+}
+
+/* How the ports of the sound start, and the first errors of the DSP */
+static bool is_port_line(const char *s)
+{
+	return strstr(s, "msm-dai-q6") || strstr(s, "DSP returned error") ||
+		strstr(s, "custom_topology") || strstr(s, "topology_id") ||
+		strstr(s, "lpass_cl") || strstr(s, "backend");
+}
+
 static bool is_kernel_line(const char *s)
 {
 	static const char * const words[] = {
@@ -309,7 +335,8 @@ static bool is_kernel_line(const char *s)
 	};
 	int i;
 
-	if (is_codec_line(s) || is_lag_line(s) || is_bt_line(s))
+	if (is_codec_line(s) || is_lag_line(s) || is_bt_line(s) ||
+	    is_dsp_line(s) || is_port_line(s))
 		return false;
 	for (i = 0; i < ARRAY_SIZE(words); i++)
 		if (strstr(s, words[i]))
@@ -335,6 +362,10 @@ static bool is_usb_line(const char *s)
 	/* The internal storage is a disk as well */
 	if (strstr(s, "ufshcd") || strstr(s, "sd 0:"))
 		return false;
+	/* The partitions, " sdg: sdg1", sda to sdf are inside the phone */
+	s = strstr(s, "] ") ? strstr(s, "] ") + 2 : s;
+	if (!strncmp(s, " sd", 3) && s[3] >= 'g' && s[3] <= 'z')
+		return true;
 	for (i = 0; i < ARRAY_SIZE(words); i++)
 		if (strstr(s, words[i]))
 			return true;
@@ -588,6 +619,10 @@ int surya_log_show(struct seq_file *m, struct pid_namespace *ns,
 	show_kernel(m, is_lag_line, 24, 40);
 	seq_puts(m, "== codec\n");
 	show_kernel(m, is_codec_line, 120, 40);
+	seq_puts(m, "== dsp\n");
+	show_kernel(m, is_dsp_line, 60, 20);
+	seq_puts(m, "== sound ports\n");
+	show_kernel(m, is_port_line, 60, 30);
 	seq_puts(m, "== kernel\n");
 	show_kernel(m, is_kernel_line, 160, 60);
 	seq_puts(m, "== camera\n");
