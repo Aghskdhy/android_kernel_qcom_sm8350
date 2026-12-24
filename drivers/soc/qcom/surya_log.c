@@ -333,10 +333,19 @@ static bool is_kernel_line(const char *s)
 		"slim", "uart",
 		"aw8624", "drv2624", "haptic", "WARNING: ", "Out of memory", "discard_writes",
 	};
+	const char *fw = strstr(s, "HostDr:unkn:--------:->");
 	int i;
 
+	/* The firmware ends its messages with an empty one */
+	if (fw && !*skip_spaces(strstr(fw, "->") + 2))
+		return false;
 	if (is_codec_line(s) || is_lag_line(s) || is_bt_line(s) ||
 	    is_dsp_line(s) || is_port_line(s))
+		return false;
+	/* One of each for every vibration, or for every video */
+	if (strstr(s, "aw8624_haptic") || strstr(s, "aw8624_interrupt_clear") ||
+	    strstr(s, "VenusHostDriver_SetSysProperty") ||
+	    strstr(s, "Failed to create debugfs"))
 		return false;
 	for (i = 0; i < ARRAY_SIZE(words); i++)
 		if (strstr(s, words[i]))
@@ -600,6 +609,8 @@ int surya_log_show(struct seq_file *m, struct pid_namespace *ns,
 		spin_unlock_irq(&lock);
 		seq_printf(m, "%s\n", text);
 	}
+	seq_puts(m, "== video frames\n");
+	surya_log_video(m);
 	seq_puts(m, "== cpu\n");
 	show_cpu(m);
 	seq_puts(m, "== threads\n");

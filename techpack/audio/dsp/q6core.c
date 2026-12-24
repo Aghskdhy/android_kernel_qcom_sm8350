@@ -1875,6 +1875,8 @@ static int q6core_send_custom_topologies(void)
 
 	if (q6core_lcl.adsp_status < 0)
 		ret = q6core_lcl.adsp_status;
+	pr_info("%s: custom topologies registered, size %zd, status %d\n",
+		__func__, cal_block->cal_data.size, q6core_lcl.adsp_status);
 unmap:
 	ret2 = q6core_memory_unmap_regions(cal_block->map_data.q6map_handle);
 	if (ret2)  {
