@@ -137,14 +137,29 @@ static int populate_l3_opp_table(struct device *dev)
 	struct resource res;
 	void __iomem *ftbl_base;
 	unsigned int ftbl_row_size = FTBL_ROW_SIZE;
+	struct device_node *np;
+	u32 offset;
 
 	idx = of_property_match_string(dev->of_node, "reg-names", "ftbl-base");
-	if (idx < 0) {
+	if (idx < 0 && !of_property_read_u32(dev->of_node, "qcom,ftbl-offset",
+					     &offset)) {
+		/*
+		 * The table is in the registers of the interconnect provider.
+		 * Without "reg" the device keeps the name "soc:qcom,..." that
+		 * the userspace of older kernels looks for.
+		 */
+		np = of_parse_phandle(dev->of_node, "interconnects", 0);
+		ret = of_address_to_resource(np, 0, &res);
+		of_node_put(np);
+		if (!ret && offset >= resource_size(&res))
+			ret = -EINVAL;
+		res.start += offset;
+	} else if (idx < 0) {
 		dev_err(dev, "Unable to find ftbl-base: %d\n", idx);
 		return -EINVAL;
+	} else {
+		ret = of_address_to_resource(dev->of_node, idx, &res);
 	}
-
-	ret = of_address_to_resource(dev->of_node, idx, &res);
 	if (ret < 0) {
 		dev_err(dev, "Unable to get resource from address: %d\n", ret);
 		return -EINVAL;
