@@ -71,6 +71,15 @@ config NFC_QTI_I2C
 
 	  If unsure, say N.
 
+config NFC_NQ
+	tristate "NCI based NFC controller driver for NQx"
+	depends on I2C
+	help
+	  This enables the I2C driver for NQx based devices. The NCI protocol
+	  logic is in user space, which uses /dev/nq-nci.
+
+	  If unsure, say N.
+
 config NFC_QTI_I3C_GPIO
 	tristate "QTI Driver to configure NFC GPIOs for SNxxx I3C modules"
 	help
