@@ -1001,7 +1001,7 @@ static void thermal_release(struct device *dev)
 }
 #endif
 
-static struct class thermal_class = {
+struct class thermal_class = {
 	.name = "thermal",
 	.dev_release = thermal_release,
 };

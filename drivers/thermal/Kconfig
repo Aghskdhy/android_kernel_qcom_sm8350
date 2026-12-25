@@ -16,6 +16,15 @@ menuconfig THERMAL
 
 if THERMAL
 
+config THERMAL_MESSAGE
+	bool "Xiaomi thermal_message interface"
+	depends on OF && CPU_FREQ && DRM_PANEL
+	help
+	  Adds /sys/class/thermal/thermal_message, which the thermal daemon of
+	  Xiaomi devices uses to select a profile and to set CPU limits.
+
+	  If in doubt, say N.
+
 config THERMAL_STATISTICS
 	bool "Thermal state transition statistics"
 	help
