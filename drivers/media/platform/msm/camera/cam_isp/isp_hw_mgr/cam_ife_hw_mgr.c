@@ -284,6 +284,9 @@ static int cam_ife_hw_mgr_start_hw_res(
 	int rc = -1;
 	struct cam_hw_intf      *hw_intf;
 
+	CAM_INFO(CAM_ISP, "diag43 ife res start type=%d id=0x%x",
+		isp_hw_res->res_type, isp_hw_res->res_id);
+
 	/* Start slave (which is right split) first */
 	for (i = CAM_ISP_HW_SPLIT_MAX - 1; i >= 0; i--) {
 		if (!isp_hw_res->hw_res[i])
@@ -5856,6 +5859,7 @@ static int cam_ife_hw_mgr_handle_buf_done_for_hw_res(
 	int32_t                              buf_done_status = 0;
 	int32_t                              i;
 	int32_t                              rc = 0;
+	int32_t                              cb_rc = 0;
 	cam_hw_event_cb_func                 ife_hwr_irq_wm_done_cb;
 	struct cam_isp_resource_node        *hw_res_l = NULL;
 	struct cam_ife_hw_mgr_ctx           *ife_hwr_mgr_ctx = NULL;
@@ -5897,14 +5901,9 @@ static int cam_ife_hw_mgr_handle_buf_done_for_hw_res(
 		else
 			continue;
 
-		if (isp_ife_out_res->res_id == CAM_ISP_IFE_OUT_RES_PDAF ||
-			(isp_ife_out_res->res_id >=
-				CAM_ISP_IFE_OUT_RES_STATS_HDR_BE &&
-			 isp_ife_out_res->res_id <=
-				CAM_ISP_IFE_OUT_RES_STATS_IHIST))
-			CAM_INFO_RATE_LIMIT_CUSTOM(CAM_ISP, 1, 100,
-				"diag42 ife stats buf-done res=0x%x status=%d",
-				isp_ife_out_res->res_id, buf_done_status);
+		CAM_INFO_RATE_LIMIT_CUSTOM(CAM_ISP, 1, 200,
+			"diag43 ife buf-done res=0x%x status=%d",
+			isp_ife_out_res->res_id, buf_done_status);
 
 		switch (buf_done_status) {
 		case CAM_VFE_IRQ_STATUS_ERR_COMP:
@@ -5948,10 +5947,17 @@ static int cam_ife_hw_mgr_handle_buf_done_for_hw_res(
 			if (buf_done_event_data.num_handles > 0 &&
 				ife_hwr_irq_wm_done_cb) {
 				CAM_DBG(CAM_ISP, "notify isp context");
-				ife_hwr_irq_wm_done_cb(
+				cb_rc = ife_hwr_irq_wm_done_cb(
 					ife_hwr_mgr_ctx->common.cb_priv,
 					CAM_ISP_HW_EVENT_DONE,
 					&buf_done_event_data);
+				if (isp_ife_out_res->res_id >=
+					CAM_ISP_IFE_OUT_RES_STATS_HDR_BE &&
+				    isp_ife_out_res->res_id <=
+					CAM_ISP_IFE_OUT_RES_STATS_IHIST)
+					CAM_INFO_RATE_LIMIT_CUSTOM(CAM_ISP, 1, 200,
+						"diag43 crm cb res=0x%x rc=%d",
+						isp_ife_out_res->res_id, cb_rc);
 			}
 
 			break;
