@@ -212,11 +212,13 @@ static int __cam_icp_handle_buf_done_in_ready(void *ctx,
 	uint32_t evt_id, void *done)
 {
 	struct cam_context *context = ctx;
+	int rc;
 
-	CAM_INFO_RATE_LIMIT_CUSTOM(CAM_ICP, 5, 10,
-		"diag41 icp buf-done ctx=%d evt=%u",
-		context ? context->ctx_id : -1, evt_id);
-	return cam_context_buf_done_from_hw(ctx, done, evt_id);
+	rc = cam_context_buf_done_from_hw(ctx, done, evt_id);
+	CAM_INFO_RATE_LIMIT_CUSTOM(CAM_ICP, 1, 100,
+		"diag44 icp buf-done ctx=%d evt=%u rc=%d",
+		context ? context->ctx_id : -1, evt_id, rc);
+	return rc;
 }
 
 static struct cam_ctx_ops

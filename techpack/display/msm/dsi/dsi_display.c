@@ -5463,7 +5463,7 @@ int dsi_display_cont_splash_config(void *dsi_display)
 
 	mutex_lock(&display->display_lock);
 
-	pr_info("diag43 cont splash config for %s\n", display->name);
+	pr_info("msm_drm dsi diag44 cont splash config for %s\n", display->name);
 	display->is_cont_splash_enabled = true;
 
 	/* Update splash status for clock manager */
@@ -5512,7 +5512,7 @@ int dsi_display_splash_res_cleanup(struct  dsi_display *display)
 {
 	int rc = 0;
 
-	pr_info("diag43 splash cleanup entered cont_splash=%d\n",
+	pr_info("msm_drm dsi diag44 splash cleanup entered cont_splash=%d\n",
 		display->is_cont_splash_enabled);
 	if (!display->is_cont_splash_enabled)
 		return 0;

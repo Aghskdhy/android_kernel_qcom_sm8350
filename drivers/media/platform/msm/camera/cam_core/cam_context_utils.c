@@ -59,8 +59,8 @@ int cam_context_buf_done_from_hw(struct cam_context *ctx,
 
 	spin_lock(&ctx->lock);
 	if (list_empty(&ctx->active_req_list)) {
-		CAM_ERR(CAM_CTXT, "[%s][%d] no active request",
-			ctx->dev_name, ctx->ctx_id);
+		CAM_ERR(CAM_CTXT, "diag44 buf-done NOACTIVE dev=%s ctx=%d done_req=%lld",
+			ctx->dev_name, ctx->ctx_id, (long long)done->request_id);
 		spin_unlock(&ctx->lock);
 		return -EIO;
 	}
@@ -71,7 +71,7 @@ int cam_context_buf_done_from_hw(struct cam_context *ctx,
 
 	if (done->request_id != req->request_id) {
 		CAM_ERR(CAM_CTXT,
-			"[%s][%d] mismatch: done req[%lld], active req[%lld]",
+			"diag44 buf-done MISMATCH dev=%s ctx=%d done req[%lld], active req[%lld]",
 			ctx->dev_name, ctx->ctx_id,
 			done->request_id, req->request_id);
 		spin_unlock(&ctx->lock);
@@ -79,8 +79,8 @@ int cam_context_buf_done_from_hw(struct cam_context *ctx,
 	}
 
 	if (!req->num_out_map_entries) {
-		CAM_ERR(CAM_CTXT, "[%s][%d] no output fence to signal",
-			ctx->dev_name, ctx->ctx_id);
+		CAM_ERR(CAM_CTXT, "diag44 buf-done NOFENCE dev=%s ctx=%d done_req=%lld",
+			ctx->dev_name, ctx->ctx_id, (long long)done->request_id);
 		spin_unlock(&ctx->lock);
 		return -EIO;
 	}
@@ -124,6 +124,9 @@ int cam_context_buf_done_from_hw(struct cam_context *ctx,
 	req->ctx = NULL;
 	spin_unlock(&ctx->lock);
 
+	CAM_INFO_RATE_LIMIT_CUSTOM(CAM_CTXT, 1, 100,
+		"diag44 buf-done OK dev=%s ctx=%d req=%lld",
+		ctx->dev_name, ctx->ctx_id, (long long)req->request_id);
 	return 0;
 }
 

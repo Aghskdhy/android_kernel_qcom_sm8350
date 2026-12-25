@@ -5901,10 +5901,6 @@ static int cam_ife_hw_mgr_handle_buf_done_for_hw_res(
 		else
 			continue;
 
-		CAM_INFO_RATE_LIMIT_CUSTOM(CAM_ISP, 1, 200,
-			"diag43 ife buf-done res=0x%x status=%d",
-			isp_ife_out_res->res_id, buf_done_status);
-
 		switch (buf_done_status) {
 		case CAM_VFE_IRQ_STATUS_ERR_COMP:
 			/*
