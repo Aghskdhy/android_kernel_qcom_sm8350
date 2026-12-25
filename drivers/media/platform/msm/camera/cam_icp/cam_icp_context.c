@@ -211,6 +211,11 @@ static int __cam_icp_release_dev_in_ready(struct cam_context *ctx,
 static int __cam_icp_handle_buf_done_in_ready(void *ctx,
 	uint32_t evt_id, void *done)
 {
+	struct cam_context *context = ctx;
+
+	CAM_INFO_RATE_LIMIT_CUSTOM(CAM_ICP, 5, 10,
+		"diag41 icp buf-done ctx=%d evt=%u",
+		context ? context->ctx_id : -1, evt_id);
 	return cam_context_buf_done_from_hw(ctx, done, evt_id);
 }
 

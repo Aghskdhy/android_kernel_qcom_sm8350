@@ -784,6 +784,9 @@ static int cam_lrme_hw_util_process_idle(
 		return rc;
 	}
 	cb_args->frame_req = lrme_core->req_proc;
+	CAM_INFO_RATE_LIMIT_CUSTOM(CAM_LRME, 2, 20,
+		"diag41 idle buf-done state=%d frame_req=%pK",
+		lrme_core->state, cb_args->frame_req);
 	lrme_core->req_proc = NULL;
 
 	return 0;
@@ -1314,6 +1317,11 @@ irqreturn_t cam_lrme_hw_irq(int irq_num, void *data)
 		soc_info->reg_map[0].mem_base +
 		hw_info->bus_wr_reg.common_reg.irq_clear_1);
 	we_irq_status1 &= CAM_LRME_WE_IRQ_MASK_1;
+
+	CAM_INFO_RATE_LIMIT_CUSTOM(CAM_LRME, 2, 20,
+		"diag41 hw irq top=0x%x fe=0x%x we0=0x%x we1=0x%x",
+		top_irq_status, fe_irq_status, we_irq_status0,
+		we_irq_status1);
 
 	cam_io_w_mb(0x1, soc_info->reg_map[0].mem_base +
 		hw_info->titan_reg.top_irq_cmd);
