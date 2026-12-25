@@ -52,6 +52,7 @@ obj-$(CONFIG_QCOM_YUPIK_LLCC) += llcc-yupik.o
 obj-$(CONFIG_QCOM_SM8150_LLCC) += llcc-sm8150.o
 obj-$(CONFIG_QCOM_SDMSHRIKE_LLCC) += llcc-sdmshrike.o
 obj-$(CONFIG_QCOM_SM6150_LLCC) += llcc-sm6150.o
+obj-$(CONFIG_QCOM_SDMMAGPIE_LLCC) += llcc-sdmmagpie.o
 obj-$(CONFIG_QCOM_DIREWOLF_LLCC) += llcc-direwolf.o
 obj-$(CONFIG_QCOM_MINIDUMP) += msm_minidump.o minidump_log.o
 obj-$(CONFIG_QCOM_MEM_OFFLINE) += mem-offline.o
@@ -123,6 +124,9 @@ obj-$(CONFIG_QCOM_AOP_SET_DDR) += aop-set-ddr.o
 obj-$(CONFIG_CPU_V7) += idle-v7.o
 obj-$(CONFIG_DUMP_XBL_LOG) += dump_boot_log.o
 obj-$(CONFIG_QCOM_CX_IPEAK) += cx_ipeak.o
+obj-$(CONFIG_SURYA_SIM_DETECT) += surya_sim_detect.o
+obj-$(CONFIG_SURYA_SIM_DIAG) += surya_sim_diag.o
+obj-$(CONFIG_SURYA_LOG) += surya_log.o surya_lag.o surya_video.o
 # GNSS driver
 obj-$(CONFIG_GNSS_SIRF)		+= gnsssirf/
 obj-$(CONFIG_MSM_SEB) += slate_events_bridge.o

@@ -4,6 +4,7 @@
  */
 #include <linux/irqdomain.h>
 #include <linux/delay.h>
+#include <linux/hang_trace.h>
 #include <linux/jiffies.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
@@ -822,6 +823,13 @@ static irqreturn_t qcom_wdt_bark_handler(int irq, void *dev_id)
 	struct msm_watchdog_data *wdog_dd = dev_id;
 	unsigned long nanosec_rem;
 	unsigned long long t = sched_clock();
+	int i;
+
+	/* Give the user time to take a photo. No printk, it may block here. */
+	for (i = 0; i < 20 && hang_trace_freeze(); i++) {
+		wdog_dd->ops->reset_wdt(wdog_dd);
+		mdelay(1000);
+	}
 
 	nanosec_rem = do_div(t, 1000000000);
 	dev_info(wdog_dd->dev, "QCOM Apps Watchdog bark! Now = %lu.%06lu\n",

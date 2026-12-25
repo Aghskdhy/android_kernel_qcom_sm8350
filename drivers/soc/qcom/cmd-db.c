@@ -3,6 +3,7 @@
 
 #include <linux/debugfs.h>
 #include <linux/fs.h>
+#include <linux/io.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -353,18 +354,53 @@ static const struct file_operations cmd_db_fops = {
 	.llseek = no_llseek,
 };
 
+/*
+ * Older bootloaders do not place the command DB at an address known at DT
+ * build time. They publish its base and size in a two word dictionary in AOP
+ * message RAM instead, which is described by the "reg" property of the node.
+ */
+static int cmd_db_read_dictionary(struct platform_device *pdev,
+				  phys_addr_t *base, size_t *size)
+{
+	struct resource *res;
+	void __iomem *dict;
+
+	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+	if (!res || resource_size(res) < 2 * sizeof(u32))
+		return -EINVAL;
+
+	/* The dictionary shares its page with other message RAM users */
+	dict = devm_ioremap(&pdev->dev, res->start, resource_size(res));
+	if (!dict)
+		return -ENOMEM;
+
+	*base = readl_relaxed(dict);
+	*size = readl_relaxed(dict + sizeof(u32));
+	devm_iounmap(&pdev->dev, dict);
+
+	return (*base && *size) ? 0 : -ENODEV;
+}
+
 static int cmd_db_dev_probe(struct platform_device *pdev)
 {
 	struct reserved_mem *rmem;
+	phys_addr_t base;
+	size_t size;
 	int ret = 0;
 
 	rmem = of_reserved_mem_lookup(pdev->dev.of_node);
-	if (!rmem) {
-		dev_err(&pdev->dev, "failed to acquire memory region\n");
-		return -EINVAL;
+	if (rmem) {
+		base = rmem->base;
+		size = rmem->size;
+	} else {
+		ret = cmd_db_read_dictionary(pdev, &base, &size);
+		if (ret) {
+			dev_err(&pdev->dev, "failed to acquire memory region\n");
+			return ret;
+		}
 	}
 
-	cmd_db_header = memremap(rmem->base, rmem->size, MEMREMAP_WC);
+	cmd_db_header = memremap(base, size, MEMREMAP_WC);
 	if (!cmd_db_header) {
 		ret = -ENOMEM;
 		cmd_db_header = NULL;

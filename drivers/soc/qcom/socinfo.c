@@ -766,6 +766,8 @@ static const struct soc_id soc_id[] = {
 	{ 312, "APQ8096SG" },
 	{ 356, "KONA" },
 	{ 362, "SA8155" },
+	{ 365, "SDMMAGPIE" },
+	{ 366, "SDMMAGPIEP" },
 	{ 367, "SA8155P" },
 	{ 377, "SA6155P" },
 	{ 384, "SA6155"},

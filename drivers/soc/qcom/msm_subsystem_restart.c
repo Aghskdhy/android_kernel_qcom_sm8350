@@ -973,6 +973,12 @@ static void subsystem_restart_wq_func(struct work_struct *work)
 		return;
 	}
 
+	/* A crash during the last restart has not set these */
+	spin_lock_irqsave(&track->s_lock, flags);
+	track->p_state = SUBSYS_CRASHED;
+	__pm_stay_awake(dev->ssr_wlock);
+	spin_unlock_irqrestore(&track->s_lock, flags);
+
 	/*
 	 * It's necessary to take the registration lock because the subsystem
 	 * list in the SoC restart order will be traversed and it shouldn't be
@@ -1046,7 +1052,12 @@ static void __subsystem_restart_dev(struct subsys_device *dev)
 			__pm_stay_awake(dev->ssr_wlock);
 			queue_work(ssr_wq, &dev->work);
 		} else {
-			panic("Subsystem %s crashed during SSR!", name);
+			/*
+			 * The subsystem is up again, but its users have not
+			 * all been told yet. Restart once more after that.
+			 */
+			pr_err("Subsystem %s crashed during SSR!\n", name);
+			queue_work(ssr_wq, &dev->work);
 		}
 	} else
 		WARN(dev->track.state == SUBSYS_OFFLINE,
@@ -1451,6 +1462,7 @@ struct subsys_device *subsys_register(struct subsys_desc *desc)
 	struct subsys_device *subsys;
 	struct device_node *ofnode = desc->dev->of_node;
 	int ret;
+	u32 id;
 
 	subsys = kzalloc(sizeof(*subsys), GFP_KERNEL);
 	if (!subsys)
@@ -1477,7 +1489,16 @@ struct subsys_device *subsys_register(struct subsys_desc *desc)
 	spin_lock_init(&subsys->track.s_lock);
 	init_subsys_timer(desc);
 
-	subsys->id = ida_simple_get(&subsys_ida, 0, 0, GFP_KERNEL);
+	/*
+	 * Userspace may know a subsystem by its number, for example in the
+	 * SELinux labels of the sysfs files, so do not let it depend on the
+	 * probe order when the device tree gives one.
+	 */
+	if (!of_property_read_u32(ofnode, "qcom,subsys-id", &id))
+		subsys->id = ida_simple_get(&subsys_ida, id, id + 1,
+					    GFP_KERNEL);
+	else
+		subsys->id = ida_simple_get(&subsys_ida, 0, 0, GFP_KERNEL);
 	if (subsys->id < 0) {
 		ret = subsys->id;
 		kfree(subsys);

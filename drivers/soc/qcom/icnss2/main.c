@@ -600,6 +600,113 @@ qmi_send:
 	return ret;
 }
 
+/*
+ * The WLAN firmware of the ADRASTEA targets runs in the MSA region of the
+ * modem. The modem faults with an XPU violation when it touches the region
+ * before it has been handed over.
+ */
+static const struct icnss_msa_perm_list
+icnss_msa_perm_secure_list[ICNSS_MSA_PERM_MAX] = {
+	[ICNSS_MSA_PERM_HLOS_ALL] = {
+		.vmids = {VMID_HLOS},
+		.perms = {PERM_READ | PERM_WRITE | PERM_EXEC},
+		.nelems = 1,
+	},
+	[ICNSS_MSA_PERM_WLAN_HW_RW] = {
+		.vmids = {VMID_MSS_MSA, VMID_WLAN},
+		.perms = {PERM_READ | PERM_WRITE,
+			  PERM_READ | PERM_WRITE},
+		.nelems = 2,
+	},
+};
+
+static const struct icnss_msa_perm_list
+icnss_msa_perm_list[ICNSS_MSA_PERM_MAX] = {
+	[ICNSS_MSA_PERM_HLOS_ALL] = {
+		.vmids = {VMID_HLOS},
+		.perms = {PERM_READ | PERM_WRITE | PERM_EXEC},
+		.nelems = 1,
+	},
+	[ICNSS_MSA_PERM_WLAN_HW_RW] = {
+		.vmids = {VMID_MSS_MSA, VMID_WLAN, VMID_WLAN_CE},
+		.perms = {PERM_READ | PERM_WRITE,
+			  PERM_READ | PERM_WRITE,
+			  PERM_READ | PERM_WRITE},
+		.nelems = 3,
+	},
+};
+
+static int icnss_assign_msa_perm(struct icnss_mem_region_info *mem_region,
+				 enum icnss_msa_perm new_perm)
+{
+	const struct icnss_msa_perm_list *list, *src, *dst;
+	u32 source_vmids[ICNSS_MAX_VMIDS] = {0};
+	int dest_vmids[ICNSS_MAX_VMIDS] = {0};
+	int dest_perms[ICNSS_MAX_VMIDS] = {0};
+	phys_addr_t addr = mem_region->reg_addr;
+	int i, ret;
+
+	if (mem_region->perm == new_perm)
+		return 0;
+
+	list = mem_region->secure_flag ? icnss_msa_perm_secure_list :
+					 icnss_msa_perm_list;
+	src = &list[mem_region->perm];
+	dst = &list[new_perm];
+
+	for (i = 0; i < src->nelems; i++)
+		source_vmids[i] = src->vmids[i];
+
+	for (i = 0; i < dst->nelems; i++) {
+		dest_vmids[i] = dst->vmids[i];
+		dest_perms[i] = dst->perms[i];
+	}
+
+	ret = hyp_assign_phys(addr, mem_region->size, source_vmids,
+			      src->nelems, dest_vmids, dest_perms,
+			      dst->nelems);
+	if (ret) {
+		icnss_pr_err("Failed to assign MSA PA=%pa size=%u err=%d\n",
+			     &addr, mem_region->size, ret);
+		return ret;
+	}
+
+	mem_region->perm = new_perm;
+	return 0;
+}
+
+static int icnss_assign_msa_perm_all(struct icnss_priv *priv,
+				     enum icnss_msa_perm new_perm)
+{
+	enum icnss_msa_perm old_perm;
+	int i, ret;
+
+	if (priv->nr_mem_region > WLFW_MAX_NUM_MEMORY_REGIONS) {
+		icnss_pr_err("Invalid memory region len %d\n",
+			     priv->nr_mem_region);
+		return -EINVAL;
+	}
+
+	old_perm = new_perm == ICNSS_MSA_PERM_HLOS_ALL ?
+			ICNSS_MSA_PERM_WLAN_HW_RW : ICNSS_MSA_PERM_HLOS_ALL;
+
+	for (i = 0; i < priv->nr_mem_region; i++) {
+		ret = icnss_assign_msa_perm(&priv->mem_region[i], new_perm);
+		if (ret)
+			goto err_unmap;
+	}
+
+	icnss_pr_info("%d MSA regions assigned to %s\n", i,
+		      new_perm == ICNSS_MSA_PERM_HLOS_ALL ? "HLOS" : "WLAN");
+	return 0;
+
+err_unmap:
+	for (i--; i >= 0; i--)
+		icnss_assign_msa_perm(&priv->mem_region[i], old_perm);
+
+	return ret;
+}
+
 static int icnss_driver_event_server_arrive(struct icnss_priv *priv,
 						 void *data)
 {
@@ -653,6 +760,16 @@ static int icnss_driver_event_server_arrive(struct icnss_priv *priv,
 		if (ret < 0) {
 			ignore_assert = true;
 			goto fail;
+		}
+
+		if (!test_bit(ICNSS_MSA0_ASSIGNED, &priv->state)) {
+			ret = icnss_assign_msa_perm_all(priv,
+						ICNSS_MSA_PERM_WLAN_HW_RW);
+			if (ret) {
+				ignore_assert = true;
+				goto fail;
+			}
+			set_bit(ICNSS_MSA0_ASSIGNED, &priv->state);
 		}
 
 		ret = wlfw_msa_ready_send_sync_msg(priv);
@@ -1812,8 +1929,24 @@ static int icnss_modem_notifier_nb(struct notifier_block *nb,
 		      icnss_subsys_notify_state_to_str(code), code);
 
 	if (code == SUBSYS_AFTER_SHUTDOWN) {
+		bool assigned = test_bit(ICNSS_MSA0_ASSIGNED, &priv->state);
+
+		if (notif->crashed != CRASH_STATUS_ERR_FATAL)
+			goto out;
+
+		/* The dump needs access from here */
+		if (assigned && icnss_assign_msa_perm_all(priv,
+						ICNSS_MSA_PERM_HLOS_ALL)) {
+			icnss_pr_err("No access to the msa0 segment\n");
+			goto out;
+		}
+
 		icnss_pr_info("Collecting msa0 segment dump\n");
 		icnss_msa0_ramdump(priv);
+
+		if (assigned && icnss_assign_msa_perm_all(priv,
+						ICNSS_MSA_PERM_WLAN_HW_RW))
+			clear_bit(ICNSS_MSA0_ASSIGNED, &priv->state);
 		goto out;
 	}
 
@@ -4231,6 +4364,9 @@ static int icnss_remove(struct platform_device *pdev)
 	priv->iommu_domain = NULL;
 
 	icnss_hw_power_off(priv);
+
+	if (test_and_clear_bit(ICNSS_MSA0_ASSIGNED, &priv->state))
+		icnss_assign_msa_perm_all(priv, ICNSS_MSA_PERM_HLOS_ALL);
 
 	icnss_put_resources(priv);
 
