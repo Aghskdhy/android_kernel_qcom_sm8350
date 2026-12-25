@@ -7114,7 +7114,9 @@ static int __init fastrpc_device_init(void)
 	int err = 0, i;
 
 	debugfs_root = debugfs_create_dir("adsprpc", NULL);
-	if (IS_ERR_OR_NULL(debugfs_root)) {
+	if (IS_ERR_OR_NULL(debugfs_root) && !IS_ENABLED(CONFIG_DEBUG_FS)) {
+		debugfs_root = NULL;
+	} else if (IS_ERR_OR_NULL(debugfs_root)) {
 		pr_warn("Error: %s: %s: failed to create debugfs root dir\n",
 			current->comm, __func__);
 		debugfs_remove_recursive(debugfs_root);
