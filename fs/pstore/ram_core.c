@@ -401,6 +401,15 @@ void persistent_ram_zap(struct persistent_ram_zone *prz)
 	persistent_ram_update_header_ecc(prz);
 }
 
+void persistent_ram_fill(struct persistent_ram_zone *prz)
+{
+	memset_io(prz->buffer->data, '\n', prz->buffer_size);
+	atomic_set(&prz->buffer->start, 0);
+	atomic_set(&prz->buffer->size, prz->buffer_size);
+	persistent_ram_update_ecc(prz, 0, prz->buffer_size);
+	persistent_ram_update_header_ecc(prz);
+}
+
 static void *persistent_ram_vmap(phys_addr_t start, size_t size,
 		unsigned int memtype)
 {

@@ -57,6 +57,10 @@ static unsigned int fscrypt_get_dun_bytes(const struct fscrypt_info *ci)
 	if (flags & FSCRYPT_POLICY_FLAG_IV_INO_LBLK_32)
 		return sizeof(__le32);
 
+	/* Same IVs as IV_INO_LBLK_64, see fscrypt_generate_iv() */
+	if (fscrypt_is_legacy_ice(ci))
+		return sizeof(__le64);
+
 	/* Default case: IVs are just the file logical block number */
 	if (sb->s_cop->get_ino_and_lblk_bits)
 		sb->s_cop->get_ino_and_lblk_bits(sb, &ino_bits, &lblk_bits);
@@ -217,18 +221,33 @@ fail:
 	return err;
 }
 
-void fscrypt_destroy_inline_crypt_key(struct fscrypt_prepared_key *prep_key)
+static void __fscrypt_destroy_inline_crypt_key(
+					struct fscrypt_prepared_key *prep_key,
+					bool evict)
 {
 	struct fscrypt_blk_crypto_key *blk_key = prep_key->blk_key;
 	int i;
 
 	if (blk_key) {
 		for (i = 0; i < blk_key->num_devs; i++) {
-			blk_crypto_evict_key(blk_key->devs[i], &blk_key->base);
+			if (evict)
+				blk_crypto_evict_key(blk_key->devs[i],
+						     &blk_key->base);
 			blk_put_queue(blk_key->devs[i]);
 		}
 		kzfree(blk_key);
 	}
+}
+
+void fscrypt_destroy_inline_crypt_key(struct fscrypt_prepared_key *prep_key)
+{
+	__fscrypt_destroy_inline_crypt_key(prep_key, true);
+}
+
+/* Like fscrypt_destroy_inline_crypt_key(), but leaves the keyslot programmed */
+void fscrypt_put_inline_crypt_key(struct fscrypt_prepared_key *prep_key)
+{
+	__fscrypt_destroy_inline_crypt_key(prep_key, false);
 }
 
 int fscrypt_derive_raw_secret(struct super_block *sb,

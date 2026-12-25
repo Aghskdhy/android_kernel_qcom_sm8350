@@ -688,6 +688,13 @@ static int ramoops_init_prz(const char *name,
 		return err;
 	}
 
+	/*
+	 * A lost bit in the size cuts off the end of the log. Start with a
+	 * full area, then the size does not matter any more.
+	 */
+	if (IS_ENABLED(CONFIG_HANG_TRACE))
+		persistent_ram_fill(*prz);
+
 	*paddr += sz;
 	(*prz)->type = pstore_name_to_type(name);
 
@@ -755,6 +762,12 @@ static int ramoops_parse_dt(struct platform_device *pdev,
 	parse_size("flags", pdata->flags);
 
 #undef parse_size
+
+	/* The last half of the pmsg area belongs to hang_trace */
+	if (IS_ENABLED(CONFIG_HANG_TRACE) && pdata->pmsg_size) {
+		pdata->pmsg_size /= 2;
+		pdata->mem_size -= pdata->pmsg_size;
+	}
 
 	/*
 	 * Some old Chromebooks relied on the kernel setting the
