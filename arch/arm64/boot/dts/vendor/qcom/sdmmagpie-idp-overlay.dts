@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * Copyright (c) 2018-2020, The Linux Foundation. All rights reserved.
+ */
+
+/dts-v1/;
+/plugin/;
+
+#include <dt-bindings/clock/qcom,rpmh.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+
+#include "sdmmagpie-idp.dtsi"
+#include "sdmmagpie-surya-haptic.dtsi"
+
+/ {
+	model = "IDP";
+	compatible = "qcom,sdmmagpie-idp", "qcom,sdmmagpie", "qcom,idp";
+	qcom,msm-id = <365 0x0>;
+	qcom,board-id = <34 0>;
+};

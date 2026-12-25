@@ -390,6 +390,14 @@ dtb-$(CONFIG_ARCH_SA8155)       += sa8155-adp-star.dtb \
 endif
 
 ifeq ($(CONFIG_BUILD_ARM64_DT_OVERLAY),y)
+dtbo-$(CONFIG_ARCH_SDMMAGPIE) += sdmmagpie-idp-overlay.dtbo
+
+sdmmagpie-idp-overlay.dtbo-base := sdmmagpie.dtb
+else
+dtb-$(CONFIG_ARCH_SDMMAGPIE) += sdmmagpie.dtb
+endif
+
+ifeq ($(CONFIG_BUILD_ARM64_DT_OVERLAY),y)
 ifeq ($(CONFIG_AUTO_LXC_OVERLAY), y)
 	dtbo-$(CONFIG_ARCH_SA6155) += \
 		sa6155p-adp-star-lxc-overlay.dtbo \
