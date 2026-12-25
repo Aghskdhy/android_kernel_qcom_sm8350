@@ -26,6 +26,7 @@
 #include <linux/ioport.h>
 #include <linux/init.h>
 #include <linux/initrd.h>
+#include <linux/hang_trace.h>
 #include <linux/memblock.h>
 #include <linux/acpi.h>
 #include <linux/console.h>
@@ -934,6 +935,7 @@ int __init_or_module do_one_initcall(initcall_t fn)
 		return -EPERM;
 
 	do_trace_initcall_start(fn);
+	hang_trace_initcall(fn);
 	ret = fn();
 	do_trace_initcall_finish(fn, ret);
 
