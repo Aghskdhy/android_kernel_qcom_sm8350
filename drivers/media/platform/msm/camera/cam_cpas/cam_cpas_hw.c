@@ -138,8 +138,7 @@ static int cam_cpas_util_vote_bus_client_bw(
 		bus_client->name, ab, ib);
 
 	mutex_lock(&bus_client->lock);
-	rc = icc_set_bw(bus_client->path, div_u64(ab, 1000),
-		div_u64(ib, 1000));
+	rc = icc_set_bw(bus_client->path, ab, ib);
 	mutex_unlock(&bus_client->lock);
 	if (rc)
 		CAM_ERR(CAM_CPAS, "Bus vote of %s failed, rc=%d",
