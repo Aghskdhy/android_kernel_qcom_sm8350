@@ -5897,6 +5897,15 @@ static int cam_ife_hw_mgr_handle_buf_done_for_hw_res(
 		else
 			continue;
 
+		if (isp_ife_out_res->res_id == CAM_ISP_IFE_OUT_RES_PDAF ||
+			(isp_ife_out_res->res_id >=
+				CAM_ISP_IFE_OUT_RES_STATS_HDR_BE &&
+			 isp_ife_out_res->res_id <=
+				CAM_ISP_IFE_OUT_RES_STATS_IHIST))
+			CAM_INFO_RATE_LIMIT_CUSTOM(CAM_ISP, 1, 100,
+				"diag42 ife stats buf-done res=0x%x status=%d",
+				isp_ife_out_res->res_id, buf_done_status);
+
 		switch (buf_done_status) {
 		case CAM_VFE_IRQ_STATUS_ERR_COMP:
 			/*
