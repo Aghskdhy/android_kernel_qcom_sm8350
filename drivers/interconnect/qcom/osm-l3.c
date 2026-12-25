@@ -168,8 +168,11 @@ static int qcom_icc_set(struct icc_node *src, struct icc_node *dst)
 	provider = src->provider;
 	qp = to_qcom_provider(provider);
 
-	rate = dst->peak_bw;
-	rate = icc_units_to_bps(rate);
+	/*
+	 * All clusters share one frequency, so take what all paths together
+	 * need, not only the path that changed. The clients give it in Hz.
+	 */
+	rate = src->peak_bw;
 	do_div(rate, qn->buswidth);
 
 	for (index = 0; index < qp->max_state - 1; index++) {
@@ -320,6 +323,7 @@ static const struct of_device_id osm_l3_of_match[] = {
 	{ .compatible = "qcom,sdm845-osm-l3", .data = &sdm845_icc_osm_l3 },
 	{ .compatible = "qcom,sm8150-osm-l3", .data = &sm8150_icc_osm_l3 },
 	{ .compatible = "qcom,sm6150-osm-l3", .data = &sm6150_icc_osm_l3 },
+	{ .compatible = "qcom,sdmmagpie-osm-l3", .data = &sm6150_icc_osm_l3 },
 	{ .compatible = "qcom,scshrike-osm-l3", .data = &scshrike_icc_osm_l3 },
 	{ }
 };

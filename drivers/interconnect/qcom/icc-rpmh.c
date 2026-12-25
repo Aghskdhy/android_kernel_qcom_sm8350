@@ -73,6 +73,55 @@ int qcom_icc_aggregate(struct icc_node *node, u32 tag, u32 avg_bw,
 }
 EXPORT_SYMBOL(qcom_icc_aggregate);
 
+static int qcom_icc_qos_bcm_vote(struct bcm_voter *voter,
+				 struct qcom_icc_bcm *bcm, bool on)
+{
+	bcm->qos_vote = on;
+	qcom_icc_bcm_voter_add(voter, bcm);
+
+	return qcom_icc_bcm_voter_commit(voter);
+}
+
+/*
+ * The QoS registers of some ports are clocked by the core behind the port, and
+ * an access stalls the CPU for good while the BCM of that core is off.
+ */
+static int qcom_icc_init_qos(struct qcom_icc_provider *qp,
+			     struct qcom_icc_node *qn)
+{
+	struct qcom_icc_bcm *bcm = qn->qos_bcm;
+	int ret;
+
+	/* The provider of this BCM is not there yet, try again next time */
+	if (bcm && !bcm->addr)
+		return 0;
+
+	if (bcm) {
+		ret = qcom_icc_qos_bcm_vote(qp->voters[0], bcm, true);
+		if (ret) {
+			pr_err("%s: %s vote failed for node %s\n",
+				__func__, bcm->name, qn->name);
+			goto out;
+		}
+	}
+
+	ret = clk_bulk_prepare_enable(qp->num_clks, qp->clks);
+	if (ret) {
+		pr_err("%s: Clock enable failed for node %s\n",
+			__func__, qn->name);
+		goto out;
+	}
+
+	qn->noc_ops->set_qos(qn);
+	clk_bulk_disable_unprepare(qp->num_clks, qp->clks);
+	qn->qosbox->initialized = true;
+out:
+	if (bcm)
+		qcom_icc_qos_bcm_vote(qp->voters[0], bcm, false);
+
+	return ret;
+}
+
 /**
  * qcom_icc_set - set the constraints based on path
  * @src: source node for the path to set constraints on
@@ -100,18 +149,8 @@ int qcom_icc_set(struct icc_node *src, struct icc_node *dst)
 
 	/* Defer setting QoS until the first non-zero bandwidth request. */
 	if (qn && qn->qosbox && !qn->qosbox->initialized &&
-	    (node->avg_bw || node->peak_bw)) {
-		ret = clk_bulk_prepare_enable(qp->num_clks, qp->clks);
-		if (ret) {
-			pr_err("%s: Clock enable failed for node %s\n",
-				__func__, node->name);
-			return ret;
-		}
-
-		qn->noc_ops->set_qos(qn);
-		clk_bulk_disable_unprepare(qp->num_clks, qp->clks);
-		qn->qosbox->initialized = true;
-	}
+	    (node->avg_bw || node->peak_bw))
+		ret = qcom_icc_init_qos(qp, qn);
 
 	return ret;
 }

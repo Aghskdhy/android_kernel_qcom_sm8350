@@ -64,6 +64,8 @@ struct bcm_db {
  * @max_peak: current max aggregate value of all peak bw requests
  * @bcms: list of bcms associated with this logical node
  * @num_bcms: num of @bcms
+ * @qos_bcm: bcm that clocks the QoS registers of this node, if this is not one
+ * of @bcms. It has to belong to the "hlos" voter.
  */
 struct qcom_icc_node {
 	const char *name;
@@ -78,6 +80,7 @@ struct qcom_icc_node {
 	size_t num_bcms;
 	struct regmap *regmap;
 	struct qcom_icc_qosbox *qosbox;
+	struct qcom_icc_bcm *qos_bcm;
 	const struct qcom_icc_noc_ops *noc_ops;
 };
 
@@ -92,6 +95,7 @@ struct qcom_icc_node {
  * @vote_scale: scaling factor for vote_x and vote_y
  * @dirty: flag used to indicate whether the bcm needs to be committed
  * @keepalive: flag used to indicate whether a keepalive is required
+ * @qos_vote: flag used to keep the bcm on while QoS registers are accessed
  * @aux_data: auxiliary data used when calculating threshold values and
  * communicating with RPMh
  * @list: used to link to other bcms when compiling lists for commit
@@ -108,6 +112,7 @@ struct qcom_icc_bcm {
 	u64 vote_scale;
 	bool dirty;
 	bool keepalive;
+	bool qos_vote;
 	struct bcm_db aux_data;
 	struct list_head list;
 	struct list_head ws_list;
