@@ -2270,9 +2270,18 @@ static int sde_rotator_qbuf(struct file *file, void *fh,
 	}
 
 	ret = v4l2_m2m_qbuf(file, ctx->fh.m2m_ctx, buf);
-	if (ret < 0)
+	if (ret < 0) {
 		SDEDEV_ERR(ctx->rot_dev->dev, "fail qbuf s:%d t:%d r:%d\n",
 				ctx->session_id, buf->type, ret);
+		SDEDEV_ERR(ctx->rot_dev->dev,
+			"qbuf diag s:%d t:%d i:%u len:%u used:%u fd:%d sizeimage:%u nbuf_cap:%u nbuf_out:%u\n",
+			ctx->session_id, buf->type, buf->index, buf->length,
+			buf->bytesused, buf->m.fd,
+			(buf->type == V4L2_BUF_TYPE_VIDEO_CAPTURE) ?
+			ctx->format_cap.fmt.pix.sizeimage :
+			ctx->format_out.fmt.pix.sizeimage,
+			ctx->nbuf_cap, ctx->nbuf_out);
+	}
 	SDEROT_EVTLOG(buf->type, buf->bytesused, buf->length, buf->m.fd, ret);
 
 	return ret;

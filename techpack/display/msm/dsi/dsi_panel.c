@@ -375,6 +375,18 @@ exit:
 	return rc;
 }
 
+static bool lcd_reset_keep_high;
+
+/*
+ * The touch controller of a display driver IC with integrated touch needs the
+ * reset line high to detect the wakeup gesture while the panel is off.
+ */
+void set_lcd_reset_gpio_keep_high(bool en)
+{
+	lcd_reset_keep_high = en;
+}
+EXPORT_SYMBOL(set_lcd_reset_gpio_keep_high);
+
 static int dsi_panel_power_off(struct dsi_panel *panel)
 {
 	int rc = 0;
@@ -387,7 +399,8 @@ static int dsi_panel_power_off(struct dsi_panel *panel)
 		gpio_set_value(panel->reset_config.disp_en_gpio, 0);
 
 	if (gpio_is_valid(panel->reset_config.reset_gpio) &&
-					!panel->reset_gpio_always_on)
+					!panel->reset_gpio_always_on &&
+					!lcd_reset_keep_high)
 		gpio_set_value(panel->reset_config.reset_gpio, 0);
 
 	if (gpio_is_valid(panel->reset_config.lcd_mode_sel_gpio))
@@ -1409,6 +1422,11 @@ static int dsi_panel_parse_dyn_clk_caps(struct dsi_panel *panel)
 	return 0;
 }
 
+/* Stay at the native refresh rate of the panel, to tell mode switch problems */
+static bool no_dfps;
+module_param(no_dfps, bool, 0444);
+MODULE_PARM_DESC(no_dfps, "Do not offer the dynamic refresh rates of the panel");
+
 static int dsi_panel_parse_dfps_caps(struct dsi_panel *panel)
 {
 	int rc = 0;
@@ -1422,7 +1440,7 @@ static int dsi_panel_parse_dfps_caps(struct dsi_panel *panel)
 	supported = utils->read_bool(utils->data,
 			"qcom,mdss-dsi-pan-enable-dynamic-fps");
 
-	if (!supported) {
+	if (!supported || no_dfps) {
 		DSI_DEBUG("[%s] DFPS is not supported\n", name);
 		dfps_caps->dfps_support = false;
 		return rc;

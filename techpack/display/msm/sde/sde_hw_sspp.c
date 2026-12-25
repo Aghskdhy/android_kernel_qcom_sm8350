@@ -1318,6 +1318,7 @@ struct sde_hw_pipe *sde_hw_sspp_init(enum sde_sspp idx,
 {
 	struct sde_hw_pipe *hw_pipe;
 	struct sde_sspp_cfg *cfg;
+	u32 scaler_off;
 	int rc;
 
 	if (!addr || !catalog)
@@ -1340,6 +1341,15 @@ struct sde_hw_pipe *sde_hw_sspp_init(enum sde_sspp idx,
 	hw_pipe->cap = cfg;
 	_setup_layer_ops(hw_pipe, hw_pipe->cap->features,
 		hw_pipe->cap->perf_features, is_virtual_pipe);
+
+	/* No version in the device tree: read it from the QSEED3 block */
+	if (!catalog->qseed_hw_version &&
+			(test_bit(SDE_SSPP_SCALER_QSEED3, &cfg->features) ||
+			test_bit(SDE_SSPP_SCALER_QSEED3LITE, &cfg->features)) &&
+			!_sspp_subblk_offset(hw_pipe, SDE_SSPP_SCALER_QSEED3,
+				&scaler_off))
+		catalog->qseed_hw_version =
+			sde_hw_get_scaler3_ver(&hw_pipe->hw, scaler_off);
 
 	if (catalog->qseed_hw_version)
 		sde_init_scaler_blk(&hw_pipe->cap->sblk->scaler_blk,

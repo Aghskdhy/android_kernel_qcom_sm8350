@@ -1431,6 +1431,8 @@ struct sde_perf_cfg {
  * @macrotile_mode     UBWC parameter for macro tile channel distribution
  * @pipe_order_type    indicate if it is required to specify pipe order
  * @delay_prg_fetch_start indicates if throttling the fetch start is required
+ * @prg_fetch_fixed_vfp Size the prefetch for the panel's shortest front porch
+ *                     and keep its start position across fps switches
  * @has_qsync	       Supports qsync feature
  * @has_3d_merge_reset Supports 3D merge reset
  * @has_decimation     Supports decimation
@@ -1506,6 +1508,7 @@ struct sde_mdss_cfg {
 	u32 macrotile_mode;
 	u32 pipe_order_type;
 	bool delay_prg_fetch_start;
+	bool prg_fetch_fixed_vfp;
 	bool has_qsync;
 	bool has_3d_merge_reset;
 	bool has_decimation;

@@ -3152,6 +3152,8 @@ int sde_rotator_core_init(struct sde_rot_mgr **pmgr,
 			mgr->max_rot_clk = ROT_R3_MAX_ROT_CLK;
 
 		if (!IS_SDE_MAJOR_SAME(mdata->mdss_version,
+					SDE_MDP_HW_REV_500) &&
+				!IS_SDE_MAJOR_SAME(mdata->mdss_version,
 					SDE_MDP_HW_REV_600) &&
 				!sde_rotator_get_clk(mgr,
 					SDE_ROTATOR_CLK_MDSS_AXI)) {

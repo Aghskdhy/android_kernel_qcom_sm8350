@@ -23,6 +23,7 @@
 #include <drm/drm_fixed.h>
 #include <drm/drm_panel.h>
 #include <linux/debugfs.h>
+#include <linux/earlycon_simplefb.h>
 #include <linux/of_address.h>
 #include <linux/of_irq.h>
 #include <linux/dma-buf.h>
@@ -786,6 +787,8 @@ static int _sde_kms_release_splash_buffer(unsigned int mem_addr,
 
 	pfn_start = mem_addr >> PAGE_SHIFT;
 	pfn_end = (mem_addr + splash_buffer_size) >> PAGE_SHIFT;
+
+	simplefb_stop();
 
 	ret = memblock_free(mem_addr, splash_buffer_size);
 	if (ret) {
@@ -4578,6 +4581,11 @@ static int _sde_kms_get_splash_data(struct sde_kms *sde_kms,
 	}
 
 	node = of_find_node_by_name(parent, node_name);
+	if (!node) {
+		/* older device trees use this name */
+		of_node_get(parent);
+		node = of_find_node_by_name(parent, "cont_splash_region");
+	}
 	if (!node) {
 		SDE_DEBUG("failed to find node %s\n", node_name);
 		return -EINVAL;

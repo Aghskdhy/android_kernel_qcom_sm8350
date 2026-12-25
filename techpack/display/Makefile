@@ -31,6 +31,11 @@ LINUXINCLUDE    += -include $(srctree)/techpack/display/config/gki_holidispconf.
      endif
 endif
 
+ifeq ($(CONFIG_ARCH_SDMMAGPIE), y)
+include $(srctree)/techpack/display/config/sdmmagpiedisp.conf
+LINUXINCLUDE    += -include $(srctree)/techpack/display/config/sdmmagpiedispconf.h
+endif
+
 LINUXINCLUDE    += \
 		   -I$(srctree)/techpack/display/include/uapi/display \
 		   -I$(srctree)/techpack/display/include

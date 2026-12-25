@@ -204,13 +204,14 @@ static void sde_hw_intf_setup_timing_engine(struct sde_hw_intf *ctx,
 	u32 active_hctl, display_hctl, hsync_ctl;
 	u32 polarity_ctl, den_polarity, hsync_polarity, vsync_polarity;
 	u32 panel_format;
-	u32 intf_cfg, intf_cfg2 = 0;
+	u32 intf_cfg, intf_cfg2 = 0, old_cfg;
 	u32 display_data_hctl = 0, active_data_hctl = 0;
 	u32 data_width;
 	bool dp_intf = false;
 
 	/* read interface_cfg */
 	intf_cfg = SDE_REG_READ(c, INTF_CONFIG);
+	old_cfg = intf_cfg;
 
 	if (ctx->cap->type == INTF_EDP || ctx->cap->type == INTF_DP)
 		dp_intf = true;
@@ -289,6 +290,25 @@ static void sde_hw_intf_setup_timing_engine(struct sde_hw_intf *ctx,
 	active_v_end = active_v_start + (p->yres * hsync_period) - 1;
 
 	active_hctl = (active_h_end << 16) | active_h_start;
+
+	/*
+	 * The 4.14 kernel of sdmmagpie only uses the active window when the
+	 * padded and the real size differ, which they never do for DSI here.
+	 */
+	if (!dp_intf && IS_SDMMAGPIE_TARGET(ctx->mdss->hwversion) &&
+			p->width == p->xres && p->height == p->yres) {
+		intf_cfg = old_cfg;
+		active_hctl = 0;
+		active_v_start = 0;
+		active_v_end = 0;
+	}
+
+	if (IS_ENABLED(CONFIG_HANG_TRACE))
+		pr_info("sde intf: config %08x -> %08x, config2 %08x, active h %08x v %08x-%08x\n",
+			old_cfg, intf_cfg, SDE_REG_READ(c, INTF_CONFIG2),
+			SDE_REG_READ(c, INTF_ACTIVE_HCTL),
+			SDE_REG_READ(c, INTF_ACTIVE_V_START_F0),
+			SDE_REG_READ(c, INTF_ACTIVE_V_END_F0));
 
 	if (dp_intf) {
 		display_hctl = active_hctl;
