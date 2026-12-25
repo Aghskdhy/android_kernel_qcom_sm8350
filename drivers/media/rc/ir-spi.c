@@ -16,7 +16,7 @@
 #define IR_SPI_DRIVER_NAME		"ir-spi"
 
 #define IR_SPI_DEFAULT_FREQUENCY	38000
-#define IR_SPI_MAX_BUFSIZE		 4096
+#define IR_SPI_MAX_BUFSIZE		32768
 
 struct ir_spi_data {
 	u32 freq;
@@ -67,15 +67,18 @@ static int ir_spi_tx(struct rc_dev *dev,
 	xfer.len = len * sizeof(*idata->tx_buf);
 	xfer.tx_buf = idata->tx_buf;
 
-	ret = regulator_enable(idata->regulator);
-	if (ret)
-		return ret;
+	if (idata->regulator) {
+		ret = regulator_enable(idata->regulator);
+		if (ret)
+			return ret;
+	}
 
 	ret = spi_sync_transfer(idata->spi, &xfer, 1);
 	if (ret)
 		dev_err(&idata->spi->dev, "unable to deliver the signal\n");
 
-	regulator_disable(idata->regulator);
+	if (idata->regulator)
+		regulator_disable(idata->regulator);
 
 	return ret ? ret : count;
 }
@@ -119,7 +122,10 @@ static int ir_spi_probe(struct spi_device *spi)
 	if (!idata)
 		return -ENOMEM;
 
-	idata->regulator = devm_regulator_get(&spi->dev, "irda_regulator");
+	idata->regulator = devm_regulator_get_optional(&spi->dev,
+						       "irda_regulator");
+	if (PTR_ERR(idata->regulator) == -ENODEV)
+		idata->regulator = NULL;
 	if (IS_ERR(idata->regulator))
 		return PTR_ERR(idata->regulator);
 
