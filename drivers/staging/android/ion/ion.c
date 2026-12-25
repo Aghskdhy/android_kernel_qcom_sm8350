@@ -20,6 +20,8 @@
 #include <linux/list.h>
 #include <linux/mm.h>
 #include <linux/mm_types.h>
+#include <linux/msm_ion_ids.h>
+#include <linux/of.h>
 #include <linux/rbtree.h>
 #include <linux/sched/task.h>
 #include <linux/slab.h>
@@ -94,6 +96,70 @@ out:
 }
 EXPORT_SYMBOL_GPL(ion_query_heaps_kernel);
 
+#ifdef CONFIG_ARCH_SDMMAGPIE
+/*
+ * The vendor userspace of SDMMAGPIE devices was built for msm-4.14, where the
+ * heap ids in include/uapi/linux/msm_ion.h are different.  { 4.14 bit, id }
+ */
+static const struct {
+	u32 legacy;
+	u32 id;
+} ion_legacy_heaps[] = {
+	{ 8, ION_CP_MM_HEAP_ID },
+	{ 9, ION_SECURE_HEAP_ID },
+	{ 10, ION_SECURE_DISPLAY_HEAP_ID },
+	{ 13, ION_SPSS_HEAP_ID },
+	{ 14, ION_SECURE_CARVEOUT_HEAP_ID },
+	{ 19, ION_QSECOM_TA_HEAP_ID },
+	{ 20, ION_CAMERA_HEAP_ID },
+	{ 22, ION_ADSP_HEAP_ID },
+	{ 25, ION_SYSTEM_HEAP_ID },
+	{ 26, ION_USER_CONTIG_HEAP_ID },
+	{ 27, ION_QSECOM_HEAP_ID },
+	{ 28, ION_AUDIO_HEAP_ID },
+};
+
+static u32 ion_user_to_heap_mask(u32 user_mask)
+{
+	u32 mask = 0;
+	int i;
+
+	if (!of_machine_is_compatible("qcom,sdmmagpie"))
+		return user_mask;
+
+	for (i = 0; i < ARRAY_SIZE(ion_legacy_heaps); i++)
+		if (user_mask & BIT(ion_legacy_heaps[i].legacy))
+			mask |= ion_legacy_heaps[i].id;
+
+	return mask;
+}
+
+/* Returns -ENOENT for heaps that did not exist in msm-4.14 */
+static int ion_heap_to_user_id(unsigned int heap_id)
+{
+	int i;
+
+	if (!of_machine_is_compatible("qcom,sdmmagpie"))
+		return heap_id;
+
+	for (i = 0; i < ARRAY_SIZE(ion_legacy_heaps); i++)
+		if (ion_legacy_heaps[i].id == BIT(heap_id))
+			return ion_legacy_heaps[i].legacy;
+
+	return -ENOENT;
+}
+#else
+static u32 ion_user_to_heap_mask(u32 user_mask)
+{
+	return user_mask;
+}
+
+static int ion_heap_to_user_id(unsigned int heap_id)
+{
+	return heap_id;
+}
+#endif
+
 static int ion_query_heaps(struct ion_heap_query *query)
 {
 	struct ion_device *dev = internal_dev;
@@ -106,7 +172,10 @@ static int ion_query_heaps(struct ion_heap_query *query)
 
 	down_read(&dev->lock);
 	if (!buffer) {
-		query->cnt = dev->heap_cnt;
+		plist_for_each_entry(heap, &dev->heaps, node)
+			if (ion_heap_to_user_id(heap->id) >= 0)
+				cnt++;
+		query->cnt = cnt;
 		ret = 0;
 		goto out;
 	}
@@ -117,10 +186,15 @@ static int ion_query_heaps(struct ion_heap_query *query)
 	max_cnt = query->cnt;
 
 	plist_for_each_entry(heap, &dev->heaps, node) {
+		int user_id = ion_heap_to_user_id(heap->id);
+
+		if (user_id < 0)
+			continue;
+
 		strncpy(hdata.name, heap->name, MAX_HEAP_NAME);
 		hdata.name[sizeof(hdata.name) - 1] = '\0';
 		hdata.type = heap->type;
-		hdata.heap_id = heap->id;
+		hdata.heap_id = user_id;
 
 		if (copy_to_user(&buffer[cnt], &hdata, sizeof(hdata))) {
 			ret = -EFAULT;
@@ -192,7 +266,7 @@ static long ion_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		int fd;
 
 		fd = ion_alloc_fd(data.allocation.len,
-				  data.allocation.heap_id_mask,
+				  ion_user_to_heap_mask(data.allocation.heap_id_mask),
 				  data.allocation.flags);
 		if (fd < 0)
 			return fd;

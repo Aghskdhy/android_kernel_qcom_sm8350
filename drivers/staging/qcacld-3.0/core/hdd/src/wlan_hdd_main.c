@@ -17962,7 +17962,7 @@ static ssize_t wlan_boot_cb(struct kobject *kobj,
 			    size_t count)
 {
 
-	if (wlan_loader->loaded_state) {
+	if (wlan_loader->loaded_state || hdd_loaded) {
 		hdd_err("wlan driver already initialized");
 		return -EALREADY;
 	}
@@ -18102,6 +18102,11 @@ static int __init hdd_module_init(void)
 	ret = wlan_init_sysfs();
 	if (ret)
 		hdd_err("Failed to create sysfs entry");
+
+	/* Userspace can also start the driver with "ON" in /dev/wlan */
+	ret = wlan_hdd_state_ctrl_param_create();
+	if (ret)
+		pr_err("wlan_hdd_state_create:%x\n", ret);
 
 	return ret;
 }
