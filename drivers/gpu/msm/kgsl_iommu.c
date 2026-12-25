@@ -1132,6 +1132,7 @@ static int _init_global_pt(struct kgsl_mmu *mmu, struct kgsl_pagetable *pt)
 	}
 
 	ctx->cb_num = (int) cb_num;
+	dev_info(device->dev, "%s: using context bank %u\n", ctx->name, cb_num);
 
 	if (!test_bit(KGSL_MMU_GLOBAL_PAGETABLE, &device->mmu.features)) {
 		ret = set_smmu_aperture(device, cb_num);

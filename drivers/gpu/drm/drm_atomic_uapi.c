@@ -34,6 +34,7 @@
 #include <drm/drm_vblank.h>
 
 #include <linux/dma-fence.h>
+#include <linux/surya_log.h>
 #include <linux/uaccess.h>
 #include <linux/sync_file.h>
 #include <linux/file.h>
@@ -1426,6 +1427,7 @@ out:
 		if (!ret)
 			goto retry;
 	}
+	surya_log_atomic(ret);
 
 	drm_atomic_state_put(state);
 

@@ -1104,6 +1104,55 @@ static int a6xx_send_cp_init(struct adreno_device *adreno_dev,
 	return ret;
 }
 
+void a6xx_dump_cp_state(struct adreno_device *adreno_dev,
+		struct adreno_ringbuffer *rb)
+{
+	struct kgsl_device *device = KGSL_DEVICE(adreno_dev);
+	struct kgsl_iommu *iommu = KGSL_IOMMU_PRIV(device);
+	u32 sqe[0x33], status, cntl, level, intr, fault, protect, rptr;
+	int i;
+
+	kgsl_regread(device, A6XX_CP_STATUS_1, &status);
+	kgsl_regread(device, A6XX_CP_CONTEXT_SWITCH_CNTL, &cntl);
+	kgsl_regread(device, A6XX_CP_CONTEXT_SWITCH_LEVEL_STATUS, &level);
+	kgsl_regread(device, A6XX_CP_INTERRUPT_STATUS, &intr);
+	kgsl_regread(device, A6XX_CP_HW_FAULT, &fault);
+	kgsl_regread(device, A6XX_CP_PROTECT_STATUS, &protect);
+	kgsl_regread(device, A6XX_CP_RB_RPTR, &rptr);
+
+	/* The first word is the program counter, r1 to r31 follow */
+	for (i = 0; i < ARRAY_SIZE(sqe); i++) {
+		kgsl_regwrite(device, A6XX_CP_SQE_STAT_ADDR, i);
+		kgsl_regread(device, A6XX_CP_SQE_STAT_DATA, &sqe[i]);
+	}
+
+	dev_err(device->dev,
+		"CP pc %4.4x status %8.8x int %8.8x fault %8.8x protect %8.8x\n",
+		sqe[0], status, intr, fault, protect);
+	dev_err(device->dev,
+		"CP preemption %d state %d cntl %8.8x level %8.8x cur rb %d next rb %d bank %d\n",
+		adreno_is_preemption_enabled(adreno_dev),
+		atomic_read(&adreno_dev->preempt.state), cntl, level,
+		adreno_dev->cur_rb ? adreno_dev->cur_rb->id : -1,
+		adreno_dev->next_rb ? adreno_dev->next_rb->id : -1,
+		iommu->user_context.cb_num);
+	dev_err(device->dev, "CP hw ttbr0 %llx\n",
+		kgsl_mmu_get_current_ttbr0(&device->mmu));
+
+	print_hex_dump(KERN_ERR, "kgsl CP sqe ", DUMP_PREFIX_OFFSET, 32, 4,
+		sqe, sizeof(sqe), false);
+
+	if (!rb || rptr > rb->_wptr)
+		return;
+
+	/* Commands around the read pointer, the CP fetches ahead */
+	i = max_t(int, rptr - 96, 0) & ~7;
+	dev_err(device->dev, "CP rb %d from %4.4x\n", rb->id, i);
+	print_hex_dump(KERN_ERR, "kgsl CP rb ", DUMP_PREFIX_OFFSET, 32, 4,
+		rb->buffer_desc->hostptr + i * 4,
+		min_t(int, 128, rb->_wptr - i) * 4, false);
+}
+
 /*
  * Follow the ME_INIT sequence with a preemption yield to allow the GPU to move
  * to a different ringbuffer, if desired

@@ -153,6 +153,7 @@ struct a6xx_cp_smmu_info {
 	uint64_t  ttbr0;
 	uint32_t  asid;
 	uint32_t  context_idr;
+	uint32_t  context_bank;
 };
 
 #define A6XX_CP_SMMU_INFO_MAGIC_REF     0x241350D5UL
@@ -292,6 +293,16 @@ void a6xx_preemption_trigger(struct adreno_device *adreno_dev);
 void a6xx_preemption_schedule(struct adreno_device *adreno_dev);
 void a6xx_preemption_start(struct adreno_device *adreno_dev);
 int a6xx_preemption_init(struct adreno_device *adreno_dev);
+
+/**
+ * a6xx_dump_cp_state - Print where the CP is stuck
+ * @adreno_dev: An Adreno GPU handle
+ * @rb: The ringbuffer that hung or NULL
+ *
+ * The GX domain has to be on.
+ */
+void a6xx_dump_cp_state(struct adreno_device *adreno_dev,
+		struct adreno_ringbuffer *rb);
 
 unsigned int a6xx_preemption_post_ibsubmit(struct adreno_device *adreno_dev,
 		unsigned int *cmds);

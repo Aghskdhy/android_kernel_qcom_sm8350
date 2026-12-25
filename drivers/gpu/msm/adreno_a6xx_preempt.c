@@ -615,6 +615,15 @@ void a6xx_preemption_start(struct adreno_device *adreno_dev)
 		PREEMPT_SMMU_RECORD(context_idr),
 		MMU_DEFAULT_CONTEXTIDR(device));
 
+	/*
+	 * The CP writes the pagetable to this context bank when it switches
+	 * ringbuffers. It has to be the bank that CP_SMMU_TABLE_UPDATE uses.
+	 */
+	if (adreno_is_a618(adreno_dev))
+		kgsl_sharedmem_writel(iommu->smmu_info,
+			PREEMPT_SMMU_RECORD(context_bank),
+			iommu->user_context.cb_num);
+
 	kgsl_regwrite(device, A6XX_CP_CONTEXT_SWITCH_SMMU_INFO_LO,
 		lower_32_bits(iommu->smmu_info->gpuaddr));
 
@@ -768,7 +777,7 @@ int a6xx_preemption_context_init(struct kgsl_context *context)
 	struct adreno_device *adreno_dev = ADRENO_DEVICE(device);
 	uint64_t flags = 0;
 
-	if (!ADRENO_FEATURE(adreno_dev, ADRENO_PREEMPTION))
+	if (!adreno_preemption_supported(adreno_dev))
 		return 0;
 
 	if (context->flags & KGSL_CONTEXT_SECURE)

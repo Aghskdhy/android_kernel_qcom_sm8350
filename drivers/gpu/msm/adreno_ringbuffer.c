@@ -312,7 +312,7 @@ int adreno_ringbuffer_init(struct adreno_device *adreno_dev)
 		}
 	}
 
-	if (ADRENO_FEATURE(adreno_dev, ADRENO_PREEMPTION))
+	if (adreno_preemption_supported(adreno_dev))
 		adreno_dev->num_ringbuffers =
 			ARRAY_SIZE(adreno_dev->ringbuffers);
 	else
@@ -328,7 +328,7 @@ int adreno_ringbuffer_init(struct adreno_device *adreno_dev)
 
 	adreno_dev->cur_rb = &(adreno_dev->ringbuffers[0]);
 
-	if (ADRENO_FEATURE(adreno_dev, ADRENO_PREEMPTION)) {
+	if (adreno_preemption_supported(adreno_dev)) {
 		const struct adreno_gpudev *gpudev = ADRENO_GPU_DEVICE(adreno_dev);
 		struct adreno_preemption *preempt = &adreno_dev->preempt;
 		int ret;
@@ -346,7 +346,7 @@ void adreno_ringbuffer_close(struct adreno_device *adreno_dev)
 {
 	struct adreno_preemption *preempt = &adreno_dev->preempt;
 
-	if (!ADRENO_FEATURE(adreno_dev, ADRENO_PREEMPTION))
+	if (!adreno_preemption_supported(adreno_dev))
 		return;
 
 	del_timer(&preempt->timer);

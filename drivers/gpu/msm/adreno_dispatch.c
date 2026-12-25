@@ -7,6 +7,7 @@
 #include <linux/sysfs.h>
 #include <soc/qcom/msm_performance.h>
 #include "adreno.h"
+#include "adreno_a6xx.h"
 #include "adreno_sysfs.h"
 #include "adreno_trace.h"
 #include "kgsl_gmu_core.h"
@@ -1747,6 +1748,9 @@ static void adreno_fault_header(struct kgsl_device *device,
 				"RB[%d] : %s fault rb sw r/w %4.4x/%4.4x\n",
 				rb->id, type, rptr, rb->wptr);
 	}
+
+	if (IS_ENABLED(CONFIG_HANG_TRACE) && adreno_is_a6xx(adreno_dev))
+		a6xx_dump_cp_state(adreno_dev, rb);
 }
 
 void adreno_fault_skipcmd_detached(struct adreno_device *adreno_dev,
@@ -2774,7 +2778,7 @@ static void change_preemption(struct adreno_device *adreno_dev, void *priv)
 
 static int _preemption_store(struct adreno_device *adreno_dev, bool val)
 {
-	if (!(ADRENO_FEATURE(adreno_dev, ADRENO_PREEMPTION)) ||
+	if (!adreno_preemption_supported(adreno_dev) ||
 		(test_bit(ADRENO_DEVICE_PREEMPTION,
 		&adreno_dev->priv) == val))
 		return 0;
