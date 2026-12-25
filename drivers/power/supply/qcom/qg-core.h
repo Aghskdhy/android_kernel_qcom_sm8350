@@ -186,6 +186,19 @@ struct qpnp_qg {
 	u32			max_fifo_length;
 	ktime_t			last_user_update_time;
 	ktime_t			last_fifo_update_time;
+	/* Kernel coulomb-counting fallback, used only when no
+	 * userspace client writes SOC updates via /dev/qg (see
+	 * qg_fb_soc_update() in qpnp-qg.c). fb_charge_uah accumulates
+	 * charge into the battery (uAh, positive when charging);
+	 * fb_anchor_* pin the sys_soc the counter is anchored to. */
+	s64			fb_charge_uah;
+	s64			fb_anchor_charge_uah;
+	int			fb_anchor_sys_soc;
+	int			fb_last_sys_soc;
+	ktime_t			fb_last_user_time;
+	bool			fb_anchor_valid;
+	bool			fb_user_seen;
+	bool			fb_active;
 	unsigned long		last_maint_soc_update_time;
 	unsigned long		suspend_time;
 	struct iio_channel	*batt_therm_chan;

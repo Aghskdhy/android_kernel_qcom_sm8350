@@ -505,7 +505,8 @@ static void show_kernel(struct seq_file *m, bool (*match)(const char *),
 
 static bool is_battery_line(const char *s)
 {
-	return strstr(s, "surya_chg:");
+	/* QG-K: is the pr_fmt prefix of the qpnp-qg fuel gauge driver */
+	return strstr(s, "surya_chg:") || strstr(s, "QG-K:");
 }
 
 /*
