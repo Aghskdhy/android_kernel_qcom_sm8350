@@ -2758,6 +2758,11 @@ static void msm_geni_serial_set_termios(struct uart_port *uport,
 
 	msm_geni_serial_termios_cfg(uport, termios);
 	IPC_LOG_MSG(port->ipc_log_misc, "%s: baud %d\n", __func__, baud);
+	if (!uart_console(uport))
+		dev_info(uport->dev, "baud %u, clock %lu / (%d * %d), QUP %d.%d\n",
+			 baud, clk_rate, clk_div, uart_sampling,
+			 port->ver_info.hw_major_ver,
+			 port->ver_info.hw_minor_ver);
 exit_set_termios:
 	msm_geni_serial_start_rx(uport);
 	if (!uart_console(uport))
