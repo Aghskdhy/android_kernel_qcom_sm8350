@@ -465,6 +465,7 @@ static int qg_process_fifo(struct qpnp_qg *chip, u32 fifo_length)
 	u8 v_fifo[MAX_FIFO_LENGTH * 2], i_fifo[MAX_FIFO_LENGTH * 2];
 	u32 sample_interval = 0, sample_count = 0, fifo_v = 0, fifo_i = 0;
 	unsigned long rtc_sec = 0;
+	s64 batch_prod = 0;
 	bool qg_v_mode = (chip->qg_mode == QG_V_MODE);
 
 	rc = get_rtc_time(&rtc_sec);
@@ -539,6 +540,15 @@ static int qg_process_fifo(struct qpnp_qg *chip, u32 fifo_length)
 		chip->kdata.fifo[j].interval = sample_interval;
 		chip->kdata.fifo[j].count = sample_count;
 
+		/*
+		 * Each FIFO current is an average over sample_count
+		 * samples taken sample_interval ms apart. Accumulate
+		 * i*t for the kernel coulomb counter; charging
+		 * current is negative, hence the sign flip.
+		 */
+		batch_prod -= (s64)(int)chip->kdata.fifo[j].i *
+			(s64)sample_interval * (s64)sample_count;
+
 		chip->last_fifo_v_uv = chip->kdata.fifo[j].v;
 		chip->last_fifo_i_ua = chip->kdata.fifo[j].i;
 
@@ -553,6 +563,22 @@ static int qg_process_fifo(struct qpnp_qg *chip, u32 fifo_length)
 
 	chip->kdata.fifo_length += fifo_length;
 	chip->kdata.seq_no = chip->seq_no++ % U32_MAX;
+
+	/*
+	 * Feed the kernel coulomb counter used by qg_fb_soc_update().
+	 * Anchor it at the current sys_soc on first use; the anchor is
+	 * refreshed whenever the PON SOC is (re)determined or when a
+	 * userspace client writes fresh SOC via /dev/qg.
+	 */
+	if (!chip->fb_anchor_valid) {
+		chip->fb_anchor_sys_soc = (chip->sys_soc != INT_MIN) ?
+			chip->sys_soc : chip->msoc * 100;
+		chip->fb_anchor_charge_uah = chip->fb_charge_uah;
+		chip->fb_last_sys_soc = chip->fb_anchor_sys_soc;
+		chip->fb_anchor_valid = true;
+	}
+	/* uA * ms -> uAh: divide by 1000 (ms/s) * 3600 (s/h) */
+	chip->fb_charge_uah += div_s64(batch_prod, 3600000);
 
 	return rc;
 }
@@ -1218,6 +1244,8 @@ done:
 	return rc;
 }
 
+static void qg_fb_soc_update(struct qpnp_qg *chip);
+
 static void process_udata_work(struct work_struct *work)
 {
 	struct qpnp_qg *chip = container_of(work,
@@ -1255,6 +1283,22 @@ static void process_udata_work(struct work_struct *work)
 
 		qg_scale_soc(chip, chip->force_soc);
 		chip->force_soc = false;
+
+		/*
+		 * A userspace client is alive and driving SOC: park the
+		 * kernel coulomb-counting fallback and re-anchor its
+		 * counter at the SOC the client just reported, so it
+		 * resumes from the right point if the client goes away.
+		 */
+		chip->fb_last_user_time = ktime_get_boottime();
+		chip->fb_user_seen = true;
+		chip->fb_active = false;
+		chip->fb_anchor_sys_soc =
+			chip->udata.param[QG_SYS_SOC].valid ?
+			chip->sys_soc : chip->catch_up_soc * 100;
+		chip->fb_anchor_charge_uah = chip->fb_charge_uah;
+		chip->fb_last_sys_soc = chip->fb_anchor_sys_soc;
+		chip->fb_anchor_valid = true;
 
 		/* update parameters to SDAM */
 		chip->sdam_data[SDAM_SOC] = chip->msoc;
@@ -1296,6 +1340,7 @@ static irqreturn_t qg_fifo_update_done_handler(int irq, void *data)
 	u32 fifo_length = 0;
 	s64 time_delta_ms = 0;
 	struct qpnp_qg *chip = data;
+	bool fb_update = false;
 
 	time_delta_ms = ktime_ms_delta(now, chip->last_fifo_update_time);
 	chip->last_fifo_update_time = now;
@@ -1357,9 +1402,18 @@ static irqreturn_t qg_fifo_update_done_handler(int irq, void *data)
 
 	/* vote to stay awake until userspace reads data */
 	vote(chip->awake_votable, FIFO_DONE_VOTER, true, 0);
+	fb_update = true;
 
 done:
 	mutex_unlock(&chip->data_lock);
+
+	/*
+	 * Update the kernel SOC fallback outside data_lock:
+	 * qg_fb_soc_update() takes soc_lock via qg_scale_soc().
+	 */
+	if (fb_update)
+		qg_fb_soc_update(chip);
+
 	return IRQ_HANDLED;
 }
 
@@ -1606,6 +1660,91 @@ static int qg_get_learned_capacity(void *data, int64_t *learned_cap_uah)
 	*learned_cap_uah = cc_mah * 1000;
 
 	return 0;
+}
+
+/*
+ * Kernel SOC fallback by coulomb counting.
+ *
+ * On stock QCOM/Android builds a userspace daemon reads FIFO
+ * batches from /dev/qg, computes SOC and writes it back through
+ * udata; this driver then only scales msoc towards it. ROMs
+ * without that daemon (e.g. LineageOS on surya) never write
+ * udata, so msoc would stay frozen at the PON value forever,
+ * in both charge and discharge directions.
+ *
+ * To avoid that, qg_process_fifo() integrates every FIFO batch
+ * into chip->fb_charge_uah. This function turns the charge
+ * integrated since the anchor point into a sys_soc and feeds it
+ * through the normal qg_adjust_sys_soc()/qg_scale_soc() path
+ * (TCSS/FVSS/BASS shaping and monotonic scaling included). It
+ * stops acting as soon as a userspace client writes fresh SOC:
+ * process_udata_work() re-anchors the counter and timestamps
+ * fb_last_user_time. The timeout is several times the longest
+ * FIFO batch interval, so a live daemon, which writes after
+ * every batch, never triggers the fallback.
+ */
+#define QG_FB_USER_TIMEOUT_MS	180000
+
+static void qg_fb_soc_update(struct qpnp_qg *chip)
+{
+	int64_t cap_uah = 0, delta_uah, soc64;
+	u32 nom_cap_uah = 0;
+	int soc_centi, rc = 0;
+	ktime_t now = ktime_get_boottime();
+
+	if (chip->battery_missing || !chip->profile_loaded ||
+	    is_debug_batt_id(chip))
+		return;
+
+	if (chip->fb_user_seen &&
+	    ktime_ms_delta(now, chip->fb_last_user_time) <
+			QG_FB_USER_TIMEOUT_MS)
+		return;	/* userspace client is driving SOC */
+
+	if (!chip->fb_anchor_valid) {
+		chip->fb_anchor_sys_soc = (chip->sys_soc != INT_MIN) ?
+			chip->sys_soc : chip->msoc * 100;
+		chip->fb_anchor_charge_uah = chip->fb_charge_uah;
+		chip->fb_last_sys_soc = chip->fb_anchor_sys_soc;
+		chip->fb_anchor_valid = true;
+	}
+
+	if (!chip->dt.cl_disable && chip->dt.cl_feedback_on)
+		rc = qg_get_learned_capacity(chip, &cap_uah);
+	if (rc < 0 || !cap_uah) {
+		rc = qg_get_nominal_capacity(&nom_cap_uah, 250, true);
+		if (rc < 0 || !nom_cap_uah)
+			return;
+		cap_uah = nom_cap_uah;
+	}
+
+	delta_uah = chip->fb_charge_uah - chip->fb_anchor_charge_uah;
+	soc64 = chip->fb_anchor_sys_soc +
+		div_s64(delta_uah * 10000, cap_uah);
+	soc64 = CAP(QG_MIN_SOC, QG_MAX_SOC, soc64);
+	soc_centi = (int)soc64;
+
+	if (soc_centi == chip->fb_last_sys_soc &&
+	    chip->catch_up_soc == chip->msoc)
+		return;	/* nothing moved and scaling already converged */
+
+	chip->fb_last_sys_soc = soc_centi;
+	chip->sys_soc = soc_centi;
+	chip->cc_soc = soc_centi;
+	chip->batt_soc = soc_centi;
+	chip->catch_up_soc = qg_adjust_sys_soc(chip);
+	qg_scale_soc(chip, false);
+
+	if (!chip->fb_active) {
+		chip->fb_active = true;
+		pr_info("SOC fallback active (no /dev/qg client): sys_soc=%d catch_up=%d msoc=%d delta_uah=%lld cap_uah=%lld\n",
+			soc_centi, chip->catch_up_soc, chip->msoc,
+			delta_uah, cap_uah);
+	} else {
+		pr_info_ratelimited("SOC fallback: sys_soc=%d catch_up=%d msoc=%d delta_uah=%lld\n",
+			soc_centi, chip->catch_up_soc, chip->msoc,
+			delta_uah);
+	}
 }
 
 static int qg_store_learned_capacity(void *data, int64_t learned_cap_uah)
@@ -3422,6 +3561,14 @@ done:
 
 	/* SOC reporting is now ready */
 	chip->soc_reporting_ready = 1;
+
+	/* Restart the kernel SOC fallback counter at the PON SOC */
+	chip->fb_charge_uah = 0;
+	chip->fb_anchor_charge_uah = 0;
+	chip->fb_anchor_sys_soc = soc_raw;
+	chip->fb_last_sys_soc = soc_raw;
+	chip->fb_anchor_valid = true;
+	chip->fb_active = false;
 
 	return 0;
 }
