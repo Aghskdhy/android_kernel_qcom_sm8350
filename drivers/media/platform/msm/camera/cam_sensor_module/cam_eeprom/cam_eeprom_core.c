@@ -22,6 +22,21 @@
 #include "cam_common_util.h"
 #include "cam_packet_util.h"
 
+/*
+ * Legacy 4-byte layout of struct cam_cmd_i2c_info as sent by the
+ * camera HAL for this device: { __u16 slave_addr; __u8 i2c_freq_mode;
+ * __u8 cmd_type; } packed.  Newer kernels widened slave_addr to
+ * __u32 (8 bytes total); reading the HAL payload with that layout
+ * returns a garbage i2c_freq_mode and skips 4 bytes into the
+ * following memory-map commands, which makes every EEPROM access
+ * fail.  Parse EEPROM packets with the layout the HAL sends.
+ */
+struct cam_cmd_i2c_info_legacy {
+	__u16 slave_addr;
+	__u8 i2c_freq_mode;
+	__u8 cmd_type;
+} __attribute__((packed));
+
 //#ifdef __XIAOMI_CAMERA__
 //#endif
 
@@ -389,11 +404,11 @@ static int32_t cam_eeprom_update_slaveInfo(struct cam_eeprom_ctrl_t *e_ctrl,
 {
 	int32_t                         rc = 0;
 	struct cam_eeprom_soc_private  *soc_private;
-	struct cam_cmd_i2c_info        *cmd_i2c_info = NULL;
+	struct cam_cmd_i2c_info_legacy *cmd_i2c_info = NULL;
 
 	soc_private =
 		(struct cam_eeprom_soc_private *)e_ctrl->soc_info.soc_private;
-	cmd_i2c_info = (struct cam_cmd_i2c_info *)cmd_buf;
+	cmd_i2c_info = (struct cam_cmd_i2c_info_legacy *)cmd_buf;
 	soc_private->i2c_info.slave_addr = cmd_i2c_info->slave_addr;
 	soc_private->i2c_info.i2c_freq_mode = cmd_i2c_info->i2c_freq_mode;
 
@@ -579,7 +594,7 @@ static int32_t cam_eeprom_init_pkt_parser(struct cam_eeprom_ctrl_t *e_ctrl,
 	uint32_t                        processed_cmd_buf_in_bytes = 0;
 	struct common_header           *cmm_hdr = NULL;
 	uint16_t                        cmd_length_in_bytes = 0;
-	struct cam_cmd_i2c_info        *i2c_info = NULL;
+	struct cam_cmd_i2c_info_legacy *i2c_info = NULL;
 	int                             num_map = -1;
 	struct cam_eeprom_memory_map_t *map = NULL;
 	struct cam_eeprom_soc_private  *soc_private =
@@ -645,9 +660,9 @@ static int32_t cam_eeprom_init_pkt_parser(struct cam_eeprom_ctrl_t *e_ctrl,
 			cmm_hdr = (struct common_header *)cmd_buf;
 			switch (cmm_hdr->cmd_type) {
 			case CAMERA_SENSOR_CMD_TYPE_I2C_INFO:
-				i2c_info = (struct cam_cmd_i2c_info *)cmd_buf;
+				i2c_info = (struct cam_cmd_i2c_info_legacy *)cmd_buf;
 				if ((remain_len - processed_cmd_buf_in_bytes) <
-					sizeof(struct cam_cmd_i2c_info)) {
+					sizeof(struct cam_cmd_i2c_info_legacy)) {
 					CAM_ERR(CAM_EEPROM, "Not enough buf");
 					rc = -EINVAL;
 					goto rel_cmd_buf;
@@ -664,7 +679,7 @@ static int32_t cam_eeprom_init_pkt_parser(struct cam_eeprom_ctrl_t *e_ctrl,
 				rc = cam_eeprom_update_slaveInfo(e_ctrl,
 					cmd_buf);
 				cmd_length_in_bytes =
-					sizeof(struct cam_cmd_i2c_info);
+					sizeof(struct cam_cmd_i2c_info_legacy);
 				processed_cmd_buf_in_bytes +=
 					cmd_length_in_bytes;
 				cmd_buf += cmd_length_in_bytes/
