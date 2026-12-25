@@ -917,7 +917,7 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 			&soc_private->power_info);
 		if (rc) {
 			CAM_ERR(CAM_EEPROM, "failed rc %d", rc);
-			goto ldo_down;
+			goto memdata_free;
 		}
 
 		e_ctrl->cam_eeprom_state = CAM_EEPROM_CONFIG;
@@ -968,8 +968,6 @@ static int32_t cam_eeprom_pkt_parse(struct cam_eeprom_ctrl_t *e_ctrl, void *arg)
 
 power_down:
 	cam_eeprom_power_down(e_ctrl);
-ldo_down:
-	wl2866d_camera_power_down_eeprom();
 memdata_free:
 	vfree(e_ctrl->cal_data.mapdata);
 error:
