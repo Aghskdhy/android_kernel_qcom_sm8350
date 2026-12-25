@@ -65,6 +65,8 @@ struct driver_private {
  *	binding of drivers which were unable to get all the resources needed by
  *	the device; typically because it depends on another driver getting
  *	probed first.
+ * @deferred_count - how often the device was deferred while
+ *	deferred_probe_initcall() was still waiting
  * @async_driver - pointer to device driver awaiting probe via async_probe
  * @device - pointer back to the struct device that this structure is
  * associated with.
@@ -81,6 +83,7 @@ struct device_private {
 	struct klist_node knode_bus;
 	struct klist_node knode_class;
 	struct list_head deferred_probe;
+	unsigned int deferred_count;
 	struct device_driver *async_driver;
 	struct device *device;
 	u8 dead:1;

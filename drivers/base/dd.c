@@ -25,8 +25,10 @@
 #include <linux/kthread.h>
 #include <linux/wait.h>
 #include <linux/async.h>
+#include <linux/hang_trace.h>
 #include <linux/pm_runtime.h>
 #include <linux/pinctrl/devinfo.h>
+#include <linux/surya_log.h>
 
 #include "base.h"
 #include "power/power.h"
@@ -120,10 +122,28 @@ static void deferred_probe_work_func(struct work_struct *work)
 }
 static DECLARE_WORK(deferred_probe_work, deferred_probe_work_func);
 
+/*
+ * deferred_probe_initcall() waits until nothing is left to retry. A driver that
+ * binds a child device and then defers triggers its own retry, so that wait
+ * never ends and the boot stops there. Park such a device until the initcall
+ * is done waiting.
+ */
+#define DEFERRED_PROBE_MAX	100
+static LIST_HEAD(deferred_probe_parked_list);
+static bool deferred_probe_flushed;
+
 void driver_deferred_probe_add(struct device *dev)
 {
 	mutex_lock(&deferred_probe_mutex);
-	if (list_empty(&dev->p->deferred_probe)) {
+	if (!list_empty(&dev->p->deferred_probe)) {
+		/* already waiting for a retry */
+	} else if (!deferred_probe_flushed &&
+		   ++dev->p->deferred_count > DEFERRED_PROBE_MAX) {
+		dev_err(dev, "deferred %d times, parked until the initcalls are done\n",
+			DEFERRED_PROBE_MAX);
+		list_add_tail(&dev->p->deferred_probe,
+			      &deferred_probe_parked_list);
+	} else {
 		dev_dbg(dev, "Added to deferred list\n");
 		list_add_tail(&dev->p->deferred_probe, &deferred_probe_pending_list);
 	}
@@ -223,6 +243,13 @@ static int deferred_devs_show(struct seq_file *s, void *data)
 	return 0;
 }
 DEFINE_SHOW_ATTRIBUTE(deferred_devs);
+
+#ifdef CONFIG_SURYA_LOG
+void surya_log_deferred(struct seq_file *s)
+{
+	deferred_devs_show(s, NULL);
+}
+#endif
 
 static int deferred_probe_timeout = -1;
 static int __init deferred_probe_timeout_setup(char *str)
@@ -337,6 +364,12 @@ static int deferred_probe_initcall(void)
 	 */
 	driver_deferred_probe_trigger();
 	flush_work(&deferred_probe_work);
+
+	mutex_lock(&deferred_probe_mutex);
+	deferred_probe_flushed = true;
+	list_splice_tail_init(&deferred_probe_parked_list,
+			      &deferred_probe_pending_list);
+	mutex_unlock(&deferred_probe_mutex);
 
 	if (deferred_probe_timeout > 0) {
 		schedule_delayed_work(&deferred_probe_timeout_work,
@@ -734,9 +767,14 @@ EXPORT_SYMBOL_GPL(wait_for_device_probe);
 int driver_probe_device(struct device_driver *drv, struct device *dev)
 {
 	int ret = 0;
+	int slot;
 
 	if (!device_is_registered(dev))
 		return -ENODEV;
+
+	slot = hang_trace_probe_begin(dev, drv);
+	if (slot < 0)
+		return slot;
 
 	pr_debug("bus: '%s': %s: matched device %s with driver %s\n",
 		 drv->bus->name, __func__, dev_name(dev), drv->name);
@@ -756,6 +794,7 @@ int driver_probe_device(struct device_driver *drv, struct device *dev)
 		pm_runtime_put(dev->parent);
 
 	pm_runtime_put_suppliers(dev);
+	hang_trace_probe_end(slot);
 	return ret;
 }
 
