@@ -417,8 +417,9 @@ static int qtee_shmbridge_init(struct platform_device *pdev)
 	INIT_LIST_HEAD(&bridge_list_head.head);
 
 	/* temporarily disable shm bridge mechanism */
-	ret = qtee_shmbridge_enable(true);
-	if (ret) {
+	ret = qtee_shmbridge_enable(!of_property_read_bool(pdev->dev.of_node,
+					"qcom,disable-shmbridge-support"));
+	if (ret || !qtee_shmbridge_enabled) {
 		/* keep the mem pool and return if failed to enable bridge */
 		ret = 0;
 		goto exit;

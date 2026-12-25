@@ -176,6 +176,8 @@ extern int __qcom_scm_dcvs_update_ca_v2(struct device *dev, int level,
 					int context_count);
 
 #define QCOM_SCM_SVC_ES				0x10
+#define QCOM_SCM_ES_INVALIDATE_ICE_KEY_LEGACY	0x03
+#define QCOM_SCM_ES_CONFIG_SET_ICE_KEY_LEGACY	0x04
 #define QCOM_SCM_ES_CONFIG_SET_ICE_KEY		0x05
 #define QCOM_SCM_ES_CLEAR_ICE_KEY		0x06
 extern int __qcom_scm_config_set_ice_key(struct device *dev, uint32_t index,
