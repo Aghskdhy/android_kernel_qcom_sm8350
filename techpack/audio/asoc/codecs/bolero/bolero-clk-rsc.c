@@ -707,18 +707,20 @@ static int bolero_clk_rsc_probe(struct platform_device *pdev)
 		}
 	}
 
-	ret = bolero_register_res_clk(&pdev->dev, bolero_clk_rsc_cb);
-	if (ret < 0) {
-		dev_err(&pdev->dev, "%s: Failed to register cb %d",
-				__func__, ret);
-		goto err;
-	}
 	priv->dev = &pdev->dev;
 	priv->dev_up = true;
 	priv->dev_up_gfmux = true;
 	mutex_init(&priv->rsc_clk_lock);
 	mutex_init(&priv->fs_gen_lock);
 	dev_set_drvdata(&pdev->dev, priv);
+
+	/* The macros use the clocks as soon as this is registered */
+	ret = bolero_register_res_clk(&pdev->dev, bolero_clk_rsc_cb);
+	if (ret < 0) {
+		dev_err(&pdev->dev, "%s: Failed to register cb %d",
+				__func__, ret);
+		goto err;
+	}
 
 err:
 	return ret;

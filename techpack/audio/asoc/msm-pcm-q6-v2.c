@@ -191,12 +191,12 @@ static int msm_pcm_soft_volume_ctl_get(struct snd_kcontrol *kcontrol,
 
 	substream = soft_vol->pcm->streams[soft_vol->stream].substream;
 	if (!substream) {
-		pr_err("%s substream not found\n", __func__);
+		pr_debug("%s substream not found\n", __func__);
 		return -ENODEV;
 	}
 	soc_prtd = substream->private_data;
 	if (!soc_prtd) {
-		pr_err("%s substream runtime or private_data not found\n",
+		pr_debug("%s substream runtime or private_data not found\n",
 				 __func__);
 		return -ENODEV;
 	}
@@ -246,13 +246,13 @@ static int msm_pcm_soft_volume_ctl_put(struct snd_kcontrol *kcontrol,
 
 	substream = soft_vol->pcm->streams[soft_vol->stream].substream;
 	if (!substream) {
-		pr_err("%s: substream not found\n", __func__);
+		pr_debug("%s: substream not found\n", __func__);
 		return -ENODEV;
 	}
 
 	soc_prtd = substream->private_data;
 	if (!substream->runtime || !soc_prtd) {
-		pr_err("%s: substream runtime or private_data not found\n",
+		pr_debug("%s: substream runtime or private_data not found\n",
 				__func__);
 		return -ENODEV;
 	}
@@ -1656,7 +1656,7 @@ static int msm_pcm_adsp_stream_cmd_put(struct snd_kcontrol *kcontrol,
 	mutex_lock(&pdata->lock);
 	substream = pdata->pcm->streams[SNDRV_PCM_STREAM_PLAYBACK].substream;
 	if (!substream) {
-		pr_err("%s substream not found\n", __func__);
+		pr_debug("%s substream not found\n", __func__);
 		ret = -EINVAL;
 		goto done;
 	}
@@ -1879,7 +1879,7 @@ static int msm_pcm_volume_ctl_get(struct snd_kcontrol *kcontrol,
 
 	substream = vol->pcm->streams[vol->stream].substream;
 	if (!substream) {
-		pr_err("%s substream not found\n", __func__);
+		pr_debug("%s substream not found\n", __func__);
 		return -ENODEV;
 	}
 	soc_prtd = substream->private_data;
@@ -1926,13 +1926,13 @@ static int msm_pcm_volume_ctl_put(struct snd_kcontrol *kcontrol,
 
 	pr_debug("%s: volume : 0x%x\n", __func__, volume);
 	if (!substream) {
-		pr_err("%s: substream not found\n", __func__);
+		pr_debug("%s: substream not found\n", __func__);
 		return -ENODEV;
 	}
 
 	soc_prtd = substream->private_data;
 	if (!substream->runtime || !soc_prtd) {
-		pr_err("%s: substream runtime or private_data not found\n",
+		pr_debug("%s: substream runtime or private_data not found\n",
 				__func__);
 		return 0;
 	}
@@ -2015,7 +2015,7 @@ static int msm_pcm_compress_ctl_get(struct snd_kcontrol *kcontrol,
 	}
 	substream = pdata->pcm->streams[SNDRV_PCM_STREAM_PLAYBACK].substream;
 	if (!substream) {
-		pr_err("%s substream not found\n", __func__);
+		pr_debug("%s substream not found\n", __func__);
 		return -EINVAL;
 	}
 	if (!substream->runtime) {
@@ -2049,7 +2049,7 @@ static int msm_pcm_compress_ctl_put(struct snd_kcontrol *kcontrol,
 	substream = pdata->pcm->streams[SNDRV_PCM_STREAM_PLAYBACK].substream;
 	pr_debug("%s: compress : 0x%x\n", __func__, compress);
 	if (!substream) {
-		pr_err("%s substream not found\n", __func__);
+		pr_debug("%s substream not found\n", __func__);
 		return -EINVAL;
 	}
 	if (!substream->runtime) {
@@ -2587,7 +2587,7 @@ static int msm_pcm_channel_mixer_cfg_ctl_put(struct snd_kcontrol *kcontrol,
 	else
 		substream = pcm->streams[SNDRV_PCM_STREAM_CAPTURE].substream;
 	if (!substream) {
-		pr_err("%s substream not found\n", __func__);
+		pr_debug("%s substream not found\n", __func__);
 		return -EINVAL;
 	}
 

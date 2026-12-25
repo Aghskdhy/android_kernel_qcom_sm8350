@@ -3378,6 +3378,17 @@ static int tx_macro_probe(struct platform_device *pdev)
 			"%s: va-macro not registered yet, defer\n", __func__);
 		return -EPROBE_DEFER;
 	}
+	/*
+	 * The SoundWire master is added at the end of the probe and turns its
+	 * clock on at once. Without the clock its slaves are never enumerated
+	 * and the codec is lost for good, so wait for the owner of the clocks.
+	 */
+	if (!bolero_get_rsc_clk_device_ptr(pdev->dev.parent)) {
+		dev_dbg(&pdev->dev,
+			"%s: clk rsc manager not registered yet, defer\n",
+			__func__);
+		return -EPROBE_DEFER;
+	}
 
 	tx_priv = devm_kzalloc(&pdev->dev, sizeof(struct tx_macro_priv),
 			    GFP_KERNEL);

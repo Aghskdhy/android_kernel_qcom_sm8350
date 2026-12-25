@@ -47,7 +47,7 @@ static int wcd937x_slave_bind(struct device *dev,
 	} while (ret && --retry);
 
 	if (ret) {
-		dev_dbg(&pdev->dev,
+		dev_err(&pdev->dev,
 				"%s get devnum %d for dev addr %lx failed\n",
 				__func__, devnum, pdev->addr);
 		swr_remove_device(pdev);

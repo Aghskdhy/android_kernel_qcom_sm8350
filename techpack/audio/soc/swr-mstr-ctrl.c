@@ -758,6 +758,15 @@ static int swrm_get_port_config(struct swr_mstr_ctrl *swrm)
 		(swrm->bus_clk == SWR_CLK_RATE_11P2896MHZ))
 		usecase = 2;
 
+	/* High performance TX modes run the ADC ports at the bus clock */
+	if ((swrm->master_id == MASTER_ID_TX) &&
+	    !swrm->dynamic_port_map_supported &&
+	    ((swrm->mport_cfg[0].port_en &&
+	      swrm->mport_cfg[0].ch_rate == swrm->mclk_freq) ||
+	     (swrm->mport_cfg[1].port_en &&
+	      swrm->mport_cfg[1].ch_rate == swrm->mclk_freq)))
+		usecase = 1;
+
 	if (swrm->bus_clk == SWR_CLK_RATE_4P8MHZ)
 		usecase = 1;
 	else if (swrm->bus_clk == SWR_CLK_RATE_0P6MHZ)
@@ -2358,6 +2367,18 @@ static int swrm_get_device_status(struct swr_mstr_ctrl *swrm, u8 devnum)
 	return val;
 }
 
+/*
+ * A device tree address with an all-zero upper half only describes the lower
+ * 32 bits of the enumeration address, so compare just those.
+ */
+static bool swrm_dev_id_match(u64 addr, u64 id)
+{
+	if (!upper_32_bits(addr))
+		return addr == lower_32_bits(id);
+
+	return addr == (id & SWR_DEV_ID_MASK);
+}
+
 static int swrm_get_logical_dev_num(struct swr_master *mstr, u64 dev_id,
 				u8 *dev_num)
 {
@@ -2397,12 +2418,12 @@ static int swrm_get_logical_dev_num(struct swr_master *mstr, u64 dev_id,
 		 * update logical device number for all slaves.
 		 */
 		list_for_each_entry(swr_dev, &mstr->devices, dev_list) {
-			if (swr_dev->addr == (id & SWR_DEV_ID_MASK)) {
+			if (swrm_dev_id_match(swr_dev->addr, id)) {
 				u32 status = swrm_get_device_status(swrm, i);
 
 				if ((status == 0x01) || (status == 0x02)) {
 					swr_dev->dev_num = i;
-					if ((id & SWR_DEV_ID_MASK) == dev_id) {
+					if (swrm_dev_id_match(dev_id, id)) {
 						*dev_num = i;
 						ret = 0;
 						dev_info(swrm->dev,
@@ -2986,7 +3007,9 @@ static int swrm_probe(struct platform_device *pdev)
 	if (!swrm->is_always_on && swrm_request_hw_vote(swrm, LPASS_AUDIO_CORE, true))
 		dev_dbg(&pdev->dev, "%s: Audio HW Vote is failed\n", __func__);
 	mutex_lock(&swrm->mlock);
-	swrm_clk_request(swrm, true);
+	ret = swrm_clk_request(swrm, true);
+	if (ret)
+		dev_err(&pdev->dev, "%s: no clock, err %d\n", __func__, ret);
 	swrm->rd_fifo_depth = ((swr_master_read(swrm, SWRM_COMP_PARAMS)
 				& SWRM_COMP_PARAMS_RD_FIFO_DEPTH) >> 15);
 	swrm->wr_fifo_depth = ((swr_master_read(swrm, SWRM_COMP_PARAMS)
@@ -2996,6 +3019,14 @@ static int swrm_probe(struct platform_device *pdev)
 		dev_info(&pdev->dev,
 			 "%s: version specified in dtsi: 0x%x not match with HW read version 0x%x\n",
 			 __func__, swrm->version, swrm_hw_ver);
+	/*
+	 * Controllers up to 1.5.1 share the same clock handling, so the exact
+	 * revision can be taken from the hardware. swrm_is_msm_variant() needs
+	 * it: those controllers do not signal the end of broadcast commands.
+	 */
+	if (swrm->version <= SWRM_VERSION_1_5_1 && swrm_hw_ver &&
+	    swrm_hw_ver < swrm->version)
+		swrm->version = swrm_hw_ver;
 	ret = swrm_master_init(swrm);
 	if (ret < 0) {
 		dev_err(&pdev->dev,
@@ -3007,6 +3038,9 @@ static int swrm_probe(struct platform_device *pdev)
 	}
 
 	mutex_unlock(&swrm->mlock);
+	dev_info(&pdev->dev, "master %d ready, hardware 0x%x, status 0x%x\n",
+		 swrm->master_id, swrm_hw_ver,
+		 swr_master_read(swrm, SWRM_COMP_STATUS));
 	INIT_WORK(&swrm->wakeup_work, swrm_wakeup_work);
 
 	if (pdev->dev.of_node)

@@ -647,15 +647,21 @@ static struct wcd_mbhc_config wcd_mbhc_cfg = {
 	.swap_gnd_mic = NULL,
 	.hs_ext_micbias = true,
 	.key_code[0] = KEY_MEDIA,
+#ifdef CONFIG_ARCH_SDMMAGPIE
+	.key_code[1] = KEY_VOLUMEUP,
+	.key_code[2] = KEY_VOLUMEDOWN,
+	.key_code[3] = 0,
+#else
 	.key_code[1] = KEY_VOICECOMMAND,
 	.key_code[2] = KEY_VOLUMEUP,
 	.key_code[3] = KEY_VOLUMEDOWN,
+#endif
 	.key_code[4] = 0,
 	.key_code[5] = 0,
 	.key_code[6] = 0,
 	.key_code[7] = 0,
 	.linein_th = 5000,
-	.moisture_en = false,
+	.moisture_en = IS_ENABLED(CONFIG_ARCH_SDMMAGPIE),
 	.mbhc_micbias = MIC_BIAS_2,
 	.anc_micbias = MIC_BIAS_2,
 	.enable_anc_mic_detect = false,
@@ -5134,30 +5140,25 @@ static int msm_rx_tx_codec_init(struct snd_soc_pcm_runtime *rtd)
 	snd_soc_dapm_ignore_suspend(dapm, "Analog Mic3");
 	snd_soc_dapm_ignore_suspend(dapm, "Analog Mic4");
 
-	snd_soc_dapm_ignore_suspend(dapm, "WSA_SPK1 OUT");
-	snd_soc_dapm_ignore_suspend(dapm, "WSA_SPK2 OUT");
-	snd_soc_dapm_ignore_suspend(dapm, "WSA AIF VI");
-	snd_soc_dapm_ignore_suspend(dapm, "VIINPUT_WSA");
+	if (pdata->wsa_max_devs > 0) {
+		snd_soc_dapm_ignore_suspend(dapm, "WSA_SPK1 OUT");
+		snd_soc_dapm_ignore_suspend(dapm, "WSA_SPK2 OUT");
+		snd_soc_dapm_ignore_suspend(dapm, "WSA AIF VI");
+		snd_soc_dapm_ignore_suspend(dapm, "VIINPUT_WSA");
+	}
 
 	snd_soc_dapm_sync(dapm);
 
-	snd_soc_dapm_ignore_suspend(dapm, "EAR");
-	snd_soc_dapm_ignore_suspend(dapm, "AUX");
-	snd_soc_dapm_ignore_suspend(dapm, "HPHL");
-	snd_soc_dapm_ignore_suspend(dapm, "HPHR");
-	snd_soc_dapm_ignore_suspend(dapm, "AMIC1");
-	snd_soc_dapm_ignore_suspend(dapm, "AMIC2");
-	snd_soc_dapm_ignore_suspend(dapm, "AMIC3");
-	snd_soc_dapm_ignore_suspend(dapm, "AMIC4");
-	snd_soc_dapm_sync(dapm);
+	/* The pins of the WCD937x belong to that codec, it sets them itself */
 
 	/*
 	 * Send speaker configuration only for WSA8810.
 	 * Default configuration is for WSA8815.
 	 */
 
-	wsa_macro_set_spkr_mode(component,
-			WSA_MACRO_SPKR_MODE_DEFAULT);
+	if (pdata->wsa_max_devs > 0)
+		wsa_macro_set_spkr_mode(component,
+				WSA_MACRO_SPKR_MODE_DEFAULT);
 
 	card = rtd->card->snd_card;
 	if (!pdata->codec_root) {
@@ -5223,8 +5224,13 @@ static void *def_wcd_mbhc_cal(void)
 		(sizeof(btn_cfg->_v_btn_low[0]) * btn_cfg->num_btn);
 
 	btn_high[0] = 75;
-	btn_high[1] = 150;
-	btn_high[2] = 237;
+	if (IS_ENABLED(CONFIG_ARCH_SDMMAGPIE)) {
+		btn_high[1] = 225;
+		btn_high[2] = 450;
+	} else {
+		btn_high[1] = 150;
+		btn_high[2] = 237;
+	}
 	btn_high[3] = 500;
 	btn_high[4] = 500;
 	btn_high[5] = 500;
@@ -6506,6 +6512,32 @@ static struct snd_soc_dai_link msm_common_dai_links[] = {
 		.ignore_suspend = 1,
 		SND_SOC_DAILINK_REG(tx3_cdcdma_hostless),
 	},
+#ifdef CONFIG_SND_SOC_TAS256X
+	{/* hw:x,37 */
+		.name = "Tertiary MI2S TX_Hostless",
+		.stream_name = "Tertiary MI2S_TX Hostless Capture",
+		.dynamic = 1,
+		.dpcm_capture = 1,
+		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
+			    SND_SOC_DPCM_TRIGGER_POST},
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
+		.ignore_suspend = 1,
+		.ignore_pmdown_time = 1,
+		SND_SOC_DAILINK_REG(tert_mi2s_tx_hostless),
+	},
+	{/* hw:x,38 */
+		.name = "Tertiary MI2S RX_Hostless",
+		.stream_name = "Tertiary MI2S_RX Hostless Playback",
+		.dynamic = 1,
+		.dpcm_playback = 1,
+		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
+			    SND_SOC_DPCM_TRIGGER_POST},
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
+		.ignore_suspend = 1,
+		.ignore_pmdown_time = 1,
+		SND_SOC_DAILINK_REG(tert_mi2s_rx_hostless),
+	},
+#endif
 };
 
 static struct snd_soc_dai_link msm_tavil_fe_dai_links[] = {
@@ -6782,6 +6814,27 @@ static struct snd_soc_dai_link msm_common_be_dai_links[] = {
 		.ignore_suspend = 1,
 		.ignore_pmdown_time = 1,
 		SND_SOC_DAILINK_REG(voice2_playback_tx),
+	},
+	/* Proxy Tx BACK END DAI Link */
+	{
+		.name = LPASS_BE_PROXY_TX,
+		.stream_name = "Proxy Capture",
+		.no_pcm = 1,
+		.dpcm_capture = 1,
+		.id = MSM_BACKEND_DAI_PROXY_TX,
+		.ignore_suspend = 1,
+		SND_SOC_DAILINK_REG(proxy_tx),
+	},
+	/* Proxy Rx BACK END DAI Link */
+	{
+		.name = LPASS_BE_PROXY_RX,
+		.stream_name = "Proxy Playback",
+		.no_pcm = 1,
+		.dpcm_playback = 1,
+		.id = MSM_BACKEND_DAI_PROXY_RX,
+		.ignore_pmdown_time = 1,
+		.ignore_suspend = 1,
+		SND_SOC_DAILINK_REG(proxy_rx),
 	},
 	{
 		.name = LPASS_BE_USB_AUDIO_RX,
@@ -7745,19 +7798,19 @@ static int msm_snd_card_late_probe(struct snd_soc_card *card)
 		dev_err(card->dev,
 			"%s: snd_soc_get_pcm_runtime for %s failed!\n",
 			__func__, be_dl_name);
-		ret = -EINVAL;
+		return -EINVAL;
 	}
 
 	component = snd_soc_rtdcom_lookup(rtd, WCD937X_DRV_NAME);
 	if (!component) {
-		pr_err("%s: component is NULL\n", __func__);
-		ret = -EINVAL;
+		dev_err(card->dev, "%s: no %s\n", __func__,
+			WCD937X_DRV_NAME);
+		return -EINVAL;
 	}
 
 	mbhc_calibration = def_wcd_mbhc_cal();
-	if (!mbhc_calibration) {
-		ret = -ENOMEM;
-	}
+	if (!mbhc_calibration)
+		return -ENOMEM;
 	wcd_mbhc_cfg.calibration = mbhc_calibration;
 	ret = wcd937x_mbhc_hs_detect(component, &wcd_mbhc_cfg);
 	if (ret) {
@@ -8036,6 +8089,28 @@ static const struct of_device_id sm6150_asoc_machine_of_match[]  = {
 	{},
 };
 
+/*
+ * The links of Bluetooth wait for its codec, which appears only when the ADSP
+ * brings the SLIMbus up. Do not let that keep the whole sound card away.
+ */
+#define MSM_BTFM_WAIT_MS	28000	/* since the boot */
+static struct device *msm_btfm_card_dev;
+static bool msm_btfm_skip;
+
+static void msm_btfm_timeout(struct work_struct *work)
+{
+	int ret;
+
+	if (codec_reg_done || READ_ONCE(msm_btfm_card_dev->driver))
+		return;
+	dev_warn(msm_btfm_card_dev,
+		 "no sound card yet, try without the Bluetooth codec\n");
+	msm_btfm_skip = true;
+	ret = device_attach(msm_btfm_card_dev);
+	dev_info(msm_btfm_card_dev, "without Bluetooth: %d\n", ret);
+}
+static DECLARE_DELAYED_WORK(msm_btfm_work, msm_btfm_timeout);
+
 static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 {
 	struct snd_soc_card *card = NULL;
@@ -8046,6 +8121,7 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 	u32 wcn_btfm_intf = 0;
 	const struct of_device_id *match;
 	u32 tasha_codec = 0;
+	u32 wsa_max_devs = 0;
 
 	match = of_match_node(sm6150_asoc_machine_of_match, dev->of_node);
 	if (!match) {
@@ -8080,6 +8156,10 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 			dev_dbg(dev, "%s: No DT match for tasha codec\n",
 				__func__);
 
+		/* Boards without WSA speakers have no WSA macro either */
+		of_property_read_u32(dev->of_node, "qcom,wsa-max-devs",
+				     &wsa_max_devs);
+
 		if (tavil_codec) {
 			card->late_probe =
 				msm_snd_card_tavil_late_probe;
@@ -8099,11 +8179,13 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 		} else {
 			card->late_probe =
 				msm_snd_card_late_probe;
-			memcpy(msm_sm6150_dai_links + total_links,
-				msm_bolero_fe_dai_links,
-				sizeof(msm_bolero_fe_dai_links));
-			total_links +=
-				ARRAY_SIZE(msm_bolero_fe_dai_links);
+			if (wsa_max_devs) {
+				memcpy(msm_sm6150_dai_links + total_links,
+					msm_bolero_fe_dai_links,
+					sizeof(msm_bolero_fe_dai_links));
+				total_links +=
+					ARRAY_SIZE(msm_bolero_fe_dai_links);
+			}
 		}
 
 		memcpy(msm_sm6150_dai_links + total_links,
@@ -8129,11 +8211,13 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 					sizeof(msm_tasha_be_dai_links));
 			total_links += ARRAY_SIZE(msm_tasha_be_dai_links);
 		} else {
-			memcpy(msm_sm6150_dai_links + total_links,
-			       msm_wsa_cdc_dma_be_dai_links,
-			       sizeof(msm_wsa_cdc_dma_be_dai_links));
-			total_links +=
-				ARRAY_SIZE(msm_wsa_cdc_dma_be_dai_links);
+			if (wsa_max_devs) {
+				memcpy(msm_sm6150_dai_links + total_links,
+				       msm_wsa_cdc_dma_be_dai_links,
+				       sizeof(msm_wsa_cdc_dma_be_dai_links));
+				total_links +=
+					ARRAY_SIZE(msm_wsa_cdc_dma_be_dai_links);
+			}
 
 			memcpy(msm_sm6150_dai_links + total_links,
 			       msm_rx_tx_cdc_dma_be_dai_links,
@@ -8182,7 +8266,15 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 			dev_dbg(dev, "%s: No DT match wcn btfm interface\n",
 				__func__);
 		} else {
-			if (wcn_btfm_intf) {
+			if (wcn_btfm_intf && !msm_btfm_card_dev) {
+				u64 now = ktime_to_ms(ktime_get_boottime());
+
+				msm_btfm_card_dev = dev;
+				schedule_delayed_work(&msm_btfm_work,
+					msecs_to_jiffies(now < MSM_BTFM_WAIT_MS ?
+						MSM_BTFM_WAIT_MS - now : 5000));
+			}
+			if (wcn_btfm_intf && !msm_btfm_skip) {
 				memcpy(msm_sm6150_dai_links + total_links,
 					msm_wcn_be_dai_links,
 					sizeof(msm_wcn_be_dai_links));

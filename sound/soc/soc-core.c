@@ -28,6 +28,7 @@
 #include <linux/pinctrl/consumer.h>
 #include <linux/ctype.h>
 #include <linux/slab.h>
+#include <linux/surya_log.h>
 #include <linux/of.h>
 #include <linux/of_graph.h>
 #include <linux/dmi.h>
@@ -913,6 +914,9 @@ static int soc_bind_dai_link(struct snd_soc_card *card,
 		dev_info(card->dev, "ASoC: CPU DAI %s not registered\n",
 			dai_link->cpus->dai_name);
 #endif
+		surya_log_sound_wait(dai_link->name, "cpu dai",
+				     dai_link->cpus->dai_name,
+				     dai_link->cpus->of_node);
 		goto _err_defer;
 	}
 	snd_soc_rtdcom_add(rtd, rtd->cpu_dai->component);
@@ -924,6 +928,8 @@ static int soc_bind_dai_link(struct snd_soc_card *card,
 		if (!rtd->codec_dais[i]) {
 			dev_info(card->dev, "ASoC: CODEC DAI %s not registered\n",
 				 codec->dai_name);
+			surya_log_sound_wait(dai_link->name, "codec dai",
+					     codec->dai_name, NULL);
 			goto _err_defer;
 		}
 
@@ -1292,8 +1298,11 @@ static int soc_init_dai_link(struct snd_soc_card *card,
 		 * Defer card registration if codec component is not added to
 		 * component list.
 		 */
-		if (!soc_find_component(codec))
+		if (!soc_find_component(codec)) {
+			surya_log_sound_wait(link->name, "codec", codec->name,
+					     codec->of_node);
 			return -EPROBE_DEFER;
+		}
 	}
 
 	for_each_link_platforms(link, i, platform) {
@@ -1313,8 +1322,11 @@ static int soc_init_dai_link(struct snd_soc_card *card,
 		 * Defer card registration if platform component is not added to
 		 * component list.
 		 */
-		if (!soc_find_component(platform))
+		if (!soc_find_component(platform)) {
+			surya_log_sound_wait(link->name, "platform",
+					     platform->name, platform->of_node);
 			return -EPROBE_DEFER;
+		}
 	}
 
 	/* FIXME */
@@ -1342,8 +1354,11 @@ static int soc_init_dai_link(struct snd_soc_card *card,
 	 * component list.
 	 */
 	if ((link->cpus->of_node || link->cpus->name) &&
-	    !soc_find_component(link->cpus))
+	    !soc_find_component(link->cpus)) {
+		surya_log_sound_wait(link->name, "cpu", link->cpus->name,
+				     link->cpus->of_node);
 		return -EPROBE_DEFER;
+	}
 
 	/*
 	 * At least one of CPU DAI name or CPU device name/node must be
