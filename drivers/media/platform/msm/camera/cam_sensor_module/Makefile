@@ -1,0 +1,11 @@
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_res_mgr/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_sensor_utils/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_cci/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_sensor_io/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_csiphy/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_actuator/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_sensor/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_flash/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_eeprom/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_ois/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += cam_ir_led/

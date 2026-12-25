@@ -1,0 +1,2 @@
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += ife_csid_hw/
+obj-$(CONFIG_SPECTRA_CAMERA_SDMMAGPIE) += vfe_hw/
