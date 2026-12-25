@@ -5859,7 +5859,6 @@ static int cam_ife_hw_mgr_handle_buf_done_for_hw_res(
 	int32_t                              buf_done_status = 0;
 	int32_t                              i;
 	int32_t                              rc = 0;
-	int32_t                              cb_rc = 0;
 	cam_hw_event_cb_func                 ife_hwr_irq_wm_done_cb;
 	struct cam_isp_resource_node        *hw_res_l = NULL;
 	struct cam_ife_hw_mgr_ctx           *ife_hwr_mgr_ctx = NULL;
@@ -5943,17 +5942,10 @@ static int cam_ife_hw_mgr_handle_buf_done_for_hw_res(
 			if (buf_done_event_data.num_handles > 0 &&
 				ife_hwr_irq_wm_done_cb) {
 				CAM_DBG(CAM_ISP, "notify isp context");
-				cb_rc = ife_hwr_irq_wm_done_cb(
+				ife_hwr_irq_wm_done_cb(
 					ife_hwr_mgr_ctx->common.cb_priv,
 					CAM_ISP_HW_EVENT_DONE,
 					&buf_done_event_data);
-				if (isp_ife_out_res->res_id >=
-					CAM_ISP_IFE_OUT_RES_STATS_HDR_BE &&
-				    isp_ife_out_res->res_id <=
-					CAM_ISP_IFE_OUT_RES_STATS_IHIST)
-					CAM_INFO_RATE_LIMIT_CUSTOM(CAM_ISP, 1, 200,
-						"diag43 crm cb res=0x%x rc=%d",
-						isp_ife_out_res->res_id, cb_rc);
 			}
 
 			break;

@@ -612,6 +612,13 @@ static int __cam_isp_ctx_handle_buf_done_in_activated_state(
 
 	req_isp = (struct cam_isp_ctx_req *) req->req_priv;
 
+	CAM_INFO_RATE_LIMIT_CUSTOM(CAM_ISP, 1, 50,
+		"diag45 isp done-in ctx=%d req=%lld handle=0x%x acked=%d/%d bubble=%d",
+		ctx->ctx_id, (long long)req->request_id,
+		done->num_handles ? done->resource_handle[0] : 0,
+		req_isp->num_acked, req_isp->num_fence_map_out,
+		req_isp->bubble_detected);
+
 	if (ctx_isp->active_req_cnt == 1)
 		ctx_isp->irq_delay_detect = false;
 
@@ -711,6 +718,11 @@ static int __cam_isp_ctx_handle_buf_done_in_activated_state(
 
 	ctx_isp->active_req_cnt--;
 	buf_done_req_id = req->request_id;
+
+	CAM_INFO_RATE_LIMIT_CUSTOM(CAM_ISP, 1, 20,
+		"diag45 isp req complete req=%lld ctx=%d bubble=%d",
+		(long long)req->request_id, ctx->ctx_id,
+		req_isp->bubble_detected);
 
 	if (req_isp->bubble_detected && req_isp->bubble_report) {
 		req_isp->num_acked = 0;
