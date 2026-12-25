@@ -139,6 +139,7 @@ static struct arm_smmu_option_prop arm_smmu_options[] = {
 	{ ARM_SMMU_OPT_NO_ASID_RETENTION, "qcom,no-asid-retention" },
 	{ ARM_SMMU_OPT_DISABLE_ATOS, "qcom,disable-atos" },
 	{ ARM_SMMU_OPT_SPLIT_TABLES, "qcom,split-tables" },
+	{ ARM_SMMU_OPT_GPU_CB0, "qcom,gpu-uses-cb0" },
 	{ 0, NULL},
 };
 
@@ -4373,6 +4374,29 @@ static int arm_smmu_id_size_to_bits(int size)
 
 
 /*
+ * The CP switches pagetables by writing to the context bank registers itself.
+ * On some targets it can only reach context bank 0, so the GPU (stream ID 0)
+ * has to own that bank and nobody else may take it.
+ */
+static int arm_smmu_alloc_gpu_smmu_cb(struct arm_smmu_device *smmu,
+				struct device *dev, bool gpu)
+{
+	if (!gpu)
+		return __arm_smmu_alloc_cb(smmu,
+				max_t(int, smmu->num_s2_context_banks, 1), dev);
+
+	/* A bank without a cfg was only marked as used by the handoff code */
+	if (smmu->num_s2_context_banks ||
+	    (test_and_set_bit(0, smmu->context_map) && smmu->cbs[0].cfg)) {
+		dev_err(dev, "context bank 0 is not available, pagetable switches will hang\n");
+		return __arm_smmu_alloc_cb(smmu, smmu->num_s2_context_banks,
+					   dev);
+	}
+
+	return 0;
+}
+
+/*
  * Some context banks needs to be transferred from bootloader to HLOS in a way
  * that allows ongoing traffic. The current expectation is that these context
  * banks operate in bypass mode.
@@ -4388,6 +4412,8 @@ static int arm_smmu_alloc_cb(struct iommu_domain *domain,
 	u32 i, idx;
 	int cb = -EINVAL;
 	bool dynamic;
+	bool gpu_smmu = smmu->options & ARM_SMMU_OPT_GPU_CB0;
+	bool gpu = fwspec->num_ids && !FIELD_GET(SMR_ID, fwspec->ids[0]);
 
 	/*
 	 * Dynamic domains have already set cbndx through domain attribute.
@@ -4410,6 +4436,8 @@ static int arm_smmu_alloc_cb(struct iommu_domain *domain,
 
 	if (cb < 0) {
 		mutex_unlock(&smmu->stream_map_mutex);
+		if (gpu_smmu)
+			return arm_smmu_alloc_gpu_smmu_cb(smmu, dev, gpu);
 		return __arm_smmu_alloc_cb(smmu, smmu->num_s2_context_banks,
 					   dev);
 	}
@@ -4421,6 +4449,12 @@ static int arm_smmu_alloc_cb(struct iommu_domain *domain,
 		}
 	}
 	mutex_unlock(&smmu->stream_map_mutex);
+
+	/* Do not keep a bootloader assignment that breaks the bank 0 rule */
+	if (gpu_smmu && gpu != (cb == 0)) {
+		__arm_smmu_free_bitmap(smmu->context_map, cb);
+		return arm_smmu_alloc_gpu_smmu_cb(smmu, dev, gpu);
+	}
 
 	return cb;
 }
@@ -5061,11 +5095,16 @@ static int arm_smmu_device_dt_probe(struct platform_device *pdev)
 
 	if (smmu->version == ARM_SMMU_V2) {
 		if (smmu->num_context_banks > smmu->num_context_irqs) {
-			dev_err(dev,
-				"found %d context interrupt(s) but have %d context banks. assuming %d context interrupts.\n",
-				smmu->num_context_irqs, smmu->num_context_banks,
-				smmu->num_context_banks);
-			return -ENODEV;
+			/*
+			 * Do not lose the whole SMMU: only hand out the
+			 * context banks that have an interrupt.
+			 */
+			dev_warn(dev,
+				 "found %d context interrupt(s) but have %d context banks. using %d context banks.\n",
+				 smmu->num_context_irqs,
+				 smmu->num_context_banks,
+				 smmu->num_context_irqs);
+			smmu->num_context_banks = smmu->num_context_irqs;
 		}
 		/* Ignore superfluous interrupts */
 		smmu->num_context_irqs = smmu->num_context_banks;
