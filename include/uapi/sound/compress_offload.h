@@ -64,13 +64,15 @@ struct snd_compr_params {
  * @pcm_io_frames: Frames rendered or received by DSP into a mixer or an audio
  * output/input. This field should be used for A/V sync or time estimates.
  * @sampling_rate: sampling rate of audio
+ * @timestamp: timestamp of audio clips
  */
 struct snd_compr_tstamp {
 	__u32 byte_offset;
-	__u32 copied_total;
+	__u64 copied_total;
 	__u32 pcm_frames;
 	__u32 pcm_io_frames;
 	__u32 sampling_rate;
+	__u64 timestamp;
 } __attribute__((packed, aligned(4)));
 
 /**
@@ -132,14 +134,16 @@ struct snd_compr_audio_info {
 	__u32 reserved[15];
 } __attribute__((packed, aligned(4)));
 
-#define SND_COMPR_AUDIO_INFO
-
 #define SNDRV_COMPRESS_RENDER_MODE_AUDIO_MASTER 0
 #define SNDRV_COMPRESS_RENDER_MODE_STC_MASTER 1
 #define SNDRV_COMPRESS_RENDER_MODE_TTP 2
+#define SNDRV_COMPRESS_RENDER_MODE_TTP_PASS_THROUGH 3
 
 #define SNDRV_COMPRESS_CLK_REC_MODE_NONE 0
 #define SNDRV_COMPRESS_CLK_REC_MODE_AUTO 1
+
+#define SNDRV_COMPRESS_TIMESTAMP_VALID 0x00000000
+#define SNDRV_COMPRESS_TIMESTAMP_CONTINUE 0x00000001
 
 enum sndrv_compress_latency_mode {
 	SNDRV_COMPRESS_LEGACY_LATENCY_MODE = 0,
@@ -163,16 +167,21 @@ enum sndrv_compress_latency_mode {
 enum sndrv_compress_encoder {
 	SNDRV_COMPRESS_ENCODER_PADDING = 1,
 	SNDRV_COMPRESS_ENCODER_DELAY = 2,
-	SNDRV_COMPRESS_PATH_DELAY = 3,
-	SNDRV_COMPRESS_RENDER_MODE = 4,
-	SNDRV_COMPRESS_CLK_REC_MODE = 5,
-	SNDRV_COMPRESS_RENDER_WINDOW = 6,
-	SNDRV_COMPRESS_START_DELAY = 7,
-	SNDRV_COMPRESS_ENABLE_ADJUST_SESSION_CLOCK = 8,
-	SNDRV_COMPRESS_ADJUST_SESSION_CLOCK = 9,
-	SNDRV_COMPRESS_LATENCY_MODE = 10,
+	SNDRV_COMPRESS_MIN_BLK_SIZE = 3,
+	SNDRV_COMPRESS_MAX_BLK_SIZE = 4,
+	SNDRV_COMPRESS_PATH_DELAY = 5,
+	SNDRV_COMPRESS_RENDER_MODE = 6,
+	SNDRV_COMPRESS_CLK_REC_MODE = 7,
+	SNDRV_COMPRESS_RENDER_WINDOW = 8,
+	SNDRV_COMPRESS_START_DELAY = 9,
+	SNDRV_COMPRESS_ENABLE_ADJUST_SESSION_CLOCK = 10,
+	SNDRV_COMPRESS_ADJUST_SESSION_CLOCK = 11,
+	SNDRV_COMPRESS_LATENCY_MODE = 12,
+	SNDRV_COMPRESS_IN_TTP_OFFSET = 13,
 };
 
+#define SNDRV_COMPRESS_MIN_BLK_SIZE SNDRV_COMPRESS_MIN_BLK_SIZE
+#define SNDRV_COMPRESS_MAX_BLK_SIZE SNDRV_COMPRESS_MAX_BLK_SIZE
 #define SNDRV_COMPRESS_PATH_DELAY SNDRV_COMPRESS_PATH_DELAY
 #define SNDRV_COMPRESS_RENDER_MODE SNDRV_COMPRESS_RENDER_MODE
 #define SNDRV_COMPRESS_CLK_REC_MODE SNDRV_COMPRESS_CLK_REC_MODE
@@ -182,6 +191,7 @@ enum sndrv_compress_encoder {
 		SNDRV_COMPRESS_ENABLE_ADJUST_SESSION_CLOCK
 #define SNDRV_COMPRESS_ADJUST_SESSION_CLOCK SNDRV_COMPRESS_ADJUST_SESSION_CLOCK
 #define SNDRV_COMPRESS_LATENCY_MODE SNDRV_COMPRESS_LATENCY_MODE
+#define SNDRV_COMPRESS_IN_TTP_OFFSET SNDRV_COMPRESS_IN_TTP_OFFSET
 
 /**
  * struct snd_compr_metadata - compressed stream metadata
@@ -233,7 +243,7 @@ struct snd_compr_metadata {
 #define SNDRV_COMPRESS_NEXT_TRACK	_IO('C', 0x35)
 #define SNDRV_COMPRESS_PARTIAL_DRAIN	_IO('C', 0x36)
 #define SNDRV_COMPRESS_SET_NEXT_TRACK_PARAM\
-				_IOW('C', 0x80, union snd_codec_options)
+					_IOW('C', 0x80, union snd_codec_options)
 /*
  * TODO
  * 1. add mmap support
