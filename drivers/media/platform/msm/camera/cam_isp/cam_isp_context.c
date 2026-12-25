@@ -725,15 +725,43 @@ static int __cam_isp_ctx_handle_buf_done_in_activated_state(
 		req_isp->bubble_detected);
 
 	if (req_isp->bubble_detected && req_isp->bubble_report) {
-		req_isp->num_acked = 0;
+		/*
+		 * diag46 fix: reaching here means HW acked every output
+		 * fence (num_acked == num_fence_map_out), so all buffers
+		 * of this request are complete. Signal the fences and
+		 * finish the request right here. Parking it in the pending
+		 * list (old behaviour) leaves its fences unsignaled forever
+		 * whenever bubble recovery/re-apply does not happen, which
+		 * wedges CamX in-order completion (photo preview black
+		 * while the kernel keeps streaming hundreds of requests).
+		 */
+		for (j = 0; j < req_isp->num_fence_map_out; j++) {
+			if (req_isp->fence_map_out[j].sync_id != -1) {
+				cam_sync_signal(
+					req_isp->fence_map_out[j].sync_id,
+					CAM_SYNC_STATE_SIGNALED_SUCCESS);
+				req_isp->fence_map_out[j].sync_id = -1;
+			}
+		}
 		req_isp->bubble_detected = false;
-		list_del_init(&req->list);
-		list_add(&req->list, &ctx->pending_req_list);
+		req_isp->bubble_report = 0;
 		atomic_set(&ctx_isp->process_bubble, 0);
 		ctx_isp->bubble_frame_cnt = 0;
 
+		if (ctx_isp->req_info.reported_req_id < buf_done_req_id) {
+			ctx_isp->req_info.reported_req_id = buf_done_req_id;
+			__cam_isp_ctx_send_sof_timestamp(ctx_isp,
+				buf_done_req_id, CAM_REQ_MGR_SOF_EVENT_SUCCESS);
+		}
+		list_del_init(&req->list);
+		list_add_tail(&req->list, &ctx->free_req_list);
+		req_isp->reapply = false;
+		ctx_isp->req_info.last_bufdone_req_id = req->request_id;
+		ctx_isp->req_info.last_bufdone_time_stamp =
+			jiffies_to_msecs(jiffies);
+
 		CAM_DBG(CAM_REQ,
-			"Move active request %lld to pending list(cnt = %d) [bubble recovery], ctx %u",
+			"Complete bubble request %lld in place(cnt = %d), ctx %u",
 			 req->request_id, ctx_isp->active_req_cnt, ctx->ctx_id);
 		__cam_isp_ctx_update_state_monitor_array(ctx_isp,
 			CAM_ISP_HW_EVENT_DONE,
@@ -968,6 +996,7 @@ static int __cam_isp_ctx_notify_sof_in_activated_state(
 	struct cam_isp_context *ctx_isp, void *evt_data)
 {
 	int rc = 0;
+	int j;
 	struct cam_req_mgr_trigger_notify  notify;
 	struct cam_context *ctx = ctx_isp->base;
 	struct cam_ctx_request  *req = NULL;
@@ -998,15 +1027,34 @@ static int __cam_isp_ctx_notify_sof_in_activated_state(
 
 		if (ctx_isp->bubble_frame_cnt >= 1 &&
 			req_isp->bubble_detected) {
-			req_isp->num_acked = 0;
+			/*
+			 * diag46 fix: do not park the bubbled request in the
+			 * pending list; if bubble re-apply never happens its
+			 * fences never signal and CamX in-order completion
+			 * wedges. Complete it here instead: SUCCESS when HW
+			 * acked every fence, ERROR otherwise.
+			 */
+			for (j = 0; j < req_isp->num_fence_map_out; j++) {
+				if (req_isp->fence_map_out[j].sync_id != -1) {
+					cam_sync_signal(
+						req_isp->fence_map_out[j].sync_id,
+						(req_isp->num_acked >=
+						 req_isp->num_fence_map_out) ?
+						CAM_SYNC_STATE_SIGNALED_SUCCESS :
+						CAM_SYNC_STATE_SIGNALED_ERROR);
+					req_isp->fence_map_out[j].sync_id = -1;
+				}
+			}
 			ctx_isp->bubble_frame_cnt = 0;
 			req_isp->bubble_detected = false;
+			req_isp->bubble_report = 0;
+			req_isp->reapply = false;
 			list_del_init(&req->list);
-			list_add(&req->list, &ctx->pending_req_list);
+			list_add_tail(&req->list, &ctx->free_req_list);
 			atomic_set(&ctx_isp->process_bubble, 0);
 			ctx_isp->active_req_cnt--;
 			CAM_DBG(CAM_REQ,
-				"Move active req: %lld to pending list(cnt = %d) [bubble re-apply], ctx %u",
+				"Complete active req: %lld in place(cnt = %d) [bubble], ctx %u",
 				req->request_id,
 				ctx_isp->active_req_cnt, ctx->ctx_id);
 		} else if (req_isp->bubble_detected) {
