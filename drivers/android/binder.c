@@ -54,6 +54,7 @@
 #include <linux/poll.h>
 #include <linux/debugfs.h>
 #include <linux/rbtree.h>
+#include <linux/sched/debug.h>
 #include <linux/sched/signal.h>
 #include <linux/sched/mm.h>
 #include <linux/seq_file.h>
@@ -7060,6 +7061,107 @@ err_alloc_device_names_failed:
 }
 
 device_initcall(binder_init);
+
+#ifdef CONFIG_HANG_TRACE
+/*
+ * A boot that never completes usually has the system server waiting for some
+ * service. Print who waits for whom, and which tasks are stuck in the kernel.
+ */
+#define BINDER_WAITS_MAX 64
+
+static struct binder_wait {
+	int id, from_proc, from_thread, to_proc, to_thread;
+	unsigned int code;
+} binder_waits[BINDER_WAITS_MAX];
+
+/* Seconds since the boot */
+static const u16 binder_waits_time[] = { 45, 60, 90, 120, 180, 240, 360 };
+static void binder_waits_fn(struct work_struct *work);
+static DECLARE_DELAYED_WORK(binder_waits_work, binder_waits_fn);
+
+static void binder_waits_name(int pid, char *buf)
+{
+	struct task_struct *tsk;
+
+	strscpy(buf, "?", TASK_COMM_LEN);
+	rcu_read_lock();
+	tsk = find_task_by_pid_ns(pid, &init_pid_ns);
+	if (tsk)
+		__get_task_comm(buf, TASK_COMM_LEN, tsk);
+	rcu_read_unlock();
+}
+
+static int binder_waits_collect(void)
+{
+	struct binder_proc *proc;
+	struct binder_transaction *t;
+	struct binder_wait *w;
+	struct rb_node *n;
+	int cnt = 0;
+
+	mutex_lock(&binder_procs_lock);
+	hlist_for_each_entry(proc, &binder_procs, proc_node) {
+		binder_inner_proc_lock(proc);
+		for (n = rb_first(&proc->threads); n; n = rb_next(n)) {
+			struct binder_thread *thread =
+				rb_entry(n, struct binder_thread, rb_node);
+
+			/* the top is what the thread does now */
+			t = thread->transaction_stack;
+			if (!t || cnt == BINDER_WAITS_MAX)
+				continue;
+			spin_lock(&t->lock);
+			if (t->from == thread) {
+				w = &binder_waits[cnt++];
+				w->id = t->debug_id;
+				w->from_proc = proc->pid;
+				w->from_thread = thread->pid;
+				w->to_proc = t->to_proc ? t->to_proc->pid : 0;
+				w->to_thread = t->to_thread ?
+					       t->to_thread->pid : 0;
+				w->code = t->code;
+			}
+			spin_unlock(&t->lock);
+		}
+		binder_inner_proc_unlock(proc);
+	}
+	mutex_unlock(&binder_procs_lock);
+	return cnt;
+}
+
+static void binder_waits_fn(struct work_struct *work)
+{
+	char from[TASK_COMM_LEN], thread[TASK_COMM_LEN], to[TASK_COMM_LEN];
+	static unsigned int step;
+	struct binder_wait *w;
+	int i, cnt;
+
+	cnt = binder_waits_collect();
+	pr_info("waits: %d at %u s\n", cnt, binder_waits_time[step]);
+	for (i = 0; i < cnt; i++) {
+		w = &binder_waits[i];
+		binder_waits_name(w->from_proc, from);
+		binder_waits_name(w->from_thread, thread);
+		binder_waits_name(w->to_proc, to);
+		pr_info("waits: #%d %d:%d %s/%s -> %d:%d %s code %u\n",
+			w->id, w->from_proc, w->from_thread, from, thread,
+			w->to_proc, w->to_thread, to, w->code);
+	}
+	show_state_filter(TASK_UNINTERRUPTIBLE);
+
+	if (++step < ARRAY_SIZE(binder_waits_time))
+		schedule_delayed_work(&binder_waits_work,
+				      (binder_waits_time[step] -
+				       binder_waits_time[step - 1]) * HZ);
+}
+
+static int __init binder_waits_init(void)
+{
+	schedule_delayed_work(&binder_waits_work, binder_waits_time[0] * HZ);
+	return 0;
+}
+late_initcall(binder_waits_init);
+#endif
 
 #define CREATE_TRACE_POINTS
 #include "binder_trace.h"
