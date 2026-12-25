@@ -13,6 +13,14 @@ config USB_DWC3
 
 if USB_DWC3
 
+config USB_DWC3_XHCI_FIXED_NAME
+	bool "Always name the xHCI device xhci-hcd.0.auto"
+	help
+	  The fstab of some Android devices has the full path of the xHCI
+	  device, with the automatic number 0. Say Y when other platform
+	  devices with an automatic number come first, or vold does not mount
+	  USB drives. Only for systems with one DWC3 controller in host mode.
+
 config USB_DWC3_ULPI
 	bool "Register ULPI PHY Interface"
 	depends on USB_ULPI_BUS=y || USB_ULPI_BUS=USB_DWC3

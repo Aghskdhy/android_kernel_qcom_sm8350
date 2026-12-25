@@ -199,6 +199,9 @@ static int qusb_phy_disable_power(struct qusb_phy *qphy)
 	dev_dbg(qphy->phy.dev, "%s:req to turn off regulators\n",
 			__func__);
 
+	if (!qphy->refgen)
+		goto disable_vdda33;
+
 	ret = regulator_disable(qphy->refgen);
 	if (ret)
 		dev_err(qphy->phy.dev, "Unable to disable refgen:%d\n", ret);
@@ -217,6 +220,7 @@ static int qusb_phy_disable_power(struct qusb_phy *qphy)
 					"Unable to set (0) HPM of refgen\n");
 	}
 
+disable_vdda33:
 	ret = regulator_disable(qphy->vdda33);
 	if (ret)
 		dev_err(qphy->phy.dev, "Unable to disable vdda33:%d\n", ret);
@@ -273,7 +277,7 @@ static int qusb_phy_disable_power(struct qusb_phy *qphy)
 
 static int qusb_phy_enable_power(struct qusb_phy *qphy)
 {
-	int ret = 0;
+	int ret = 0, rc;
 
 	mutex_lock(&qphy->lock);
 
@@ -333,6 +337,9 @@ static int qusb_phy_enable_power(struct qusb_phy *qphy)
 		goto unset_vdd33;
 	}
 
+	if (!qphy->refgen)
+		goto done;
+
 	ret = regulator_set_load(qphy->refgen, QUSB2PHY_REFGEN_HPM_LOAD);
 	if (ret < 0) {
 		dev_err(qphy->phy.dev, "Unable to set HPM of refgen:%d\n", ret);
@@ -352,6 +359,8 @@ static int qusb_phy_enable_power(struct qusb_phy *qphy)
 		dev_err(qphy->phy.dev, "Unable to enable refgen\n");
 		goto unset_refgen;
 	}
+
+done:
 	pr_debug("%s(): QUSB PHY's regulators are turned ON.\n", __func__);
 
 	mutex_unlock(&qphy->lock);
@@ -359,59 +368,59 @@ static int qusb_phy_enable_power(struct qusb_phy *qphy)
 	return ret;
 
 unset_refgen:
-	ret = regulator_set_voltage(qphy->refgen, 0, QUSB2PHY_REFGEN_VOL_MAX);
-	if (ret)
+	rc = regulator_set_voltage(qphy->refgen, 0, QUSB2PHY_REFGEN_VOL_MAX);
+	if (rc)
 		dev_err(qphy->phy.dev,
-			"Unable to set (0) voltage for refgen:%d\n", ret);
+			"Unable to set (0) voltage for refgen:%d\n", rc);
 
 put_refgen_lpm:
-	ret = regulator_set_load(qphy->refgen, 0);
-	if (ret < 0)
+	rc = regulator_set_load(qphy->refgen, 0);
+	if (rc < 0)
 		dev_err(qphy->phy.dev, "Unable to set (0) HPM of refgen\n");
 
 disable_vdd33:
-	ret = regulator_disable(qphy->vdda33);
-	if (ret)
-		dev_err(qphy->phy.dev, "Unable to disable vdda33:%d\n", ret);
+	rc = regulator_disable(qphy->vdda33);
+	if (rc)
+		dev_err(qphy->phy.dev, "Unable to disable vdda33:%d\n", rc);
 
 unset_vdd33:
-	ret = regulator_set_voltage(qphy->vdda33, 0, QUSB2PHY_3P3_VOL_MAX);
-	if (ret)
+	rc = regulator_set_voltage(qphy->vdda33, 0, QUSB2PHY_3P3_VOL_MAX);
+	if (rc)
 		dev_err(qphy->phy.dev,
-			"Unable to set (0) voltage for vdda33:%d\n", ret);
+			"Unable to set (0) voltage for vdda33:%d\n", rc);
 
 put_vdda33_lpm:
-	ret = regulator_set_load(qphy->vdda33, 0);
-	if (ret < 0)
+	rc = regulator_set_load(qphy->vdda33, 0);
+	if (rc < 0)
 		dev_err(qphy->phy.dev, "Unable to set (0) HPM of vdda33\n");
 
 disable_vdda18:
-	ret = regulator_disable(qphy->vdda18);
-	if (ret)
-		dev_err(qphy->phy.dev, "Unable to disable vdda18:%d\n", ret);
+	rc = regulator_disable(qphy->vdda18);
+	if (rc)
+		dev_err(qphy->phy.dev, "Unable to disable vdda18:%d\n", rc);
 
 unset_vdda18:
-	ret = regulator_set_voltage(qphy->vdda18, 0, QUSB2PHY_1P8_VOL_MAX);
-	if (ret)
+	rc = regulator_set_voltage(qphy->vdda18, 0, QUSB2PHY_1P8_VOL_MAX);
+	if (rc)
 		dev_err(qphy->phy.dev,
-			"Unable to set (0) voltage for vdda18:%d\n", ret);
+			"Unable to set (0) voltage for vdda18:%d\n", rc);
 
 put_vdda18_lpm:
-	ret = regulator_set_load(qphy->vdda18, 0);
-	if (ret < 0)
+	rc = regulator_set_load(qphy->vdda18, 0);
+	if (rc < 0)
 		dev_err(qphy->phy.dev, "Unable to set LPM of vdda18\n");
 
 disable_vdd:
-	ret = regulator_disable(qphy->vdd);
-	if (ret)
+	rc = regulator_disable(qphy->vdd);
+	if (rc)
 		dev_err(qphy->phy.dev, "Unable to disable vdd:%d\n",
-							ret);
+							rc);
 
 unconfig_vdd:
-	ret = qusb_phy_config_vdd(qphy, false);
-	if (ret)
+	rc = qusb_phy_config_vdd(qphy, false);
+	if (rc)
 		dev_err(qphy->phy.dev, "Unable unconfig VDD:%d\n",
-							ret);
+							rc);
 err_vdd:
 	mutex_unlock(&qphy->lock);
 
@@ -1042,10 +1051,18 @@ static int qusb2_get_regulators(struct qusb_phy *qphy)
 		return PTR_ERR(qphy->vdda18);
 	}
 
-	qphy->refgen = devm_regulator_get(dev, "refgen");
-	if (IS_ERR(qphy->refgen)) {
-		dev_err(dev, "unable to get refgen supply\n");
-		return PTR_ERR(qphy->refgen);
+	/*
+	 * Not every target feeds the reference generator from a regulator.
+	 * Without the property the regulator core looks for a regulator that
+	 * is called "refgen", and finds the one of the SoC, which has no
+	 * voltage control.
+	 */
+	if (of_find_property(dev->of_node, "refgen-supply", NULL)) {
+		qphy->refgen = devm_regulator_get(dev, "refgen");
+		if (IS_ERR(qphy->refgen)) {
+			dev_err(dev, "unable to get refgen supply\n");
+			return PTR_ERR(qphy->refgen);
+		}
 	}
 
 	return 0;

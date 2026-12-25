@@ -4717,6 +4717,37 @@ static ssize_t usb_data_enabled_store(struct device *dev,
 }
 static DEVICE_ATTR_RW(usb_data_enabled);
 
+/*
+ * Everything that can defer the probe has to be there before the children are
+ * created. Each child that binds makes the driver core retry the deferred
+ * probes, so a deferral after that point is retried at once and forever.
+ */
+static int dwc3_msm_check_deps(struct device *dev, struct device_node *dwc3_node)
+{
+	struct device_node *np;
+	struct extcon_dev *edev;
+	struct usb_phy *phy;
+	int i, count;
+
+	count = of_count_phandle_with_args(dwc3_node, "usb-phy", NULL);
+	for (i = 0; i < count; i++) {
+		np = of_parse_phandle(dwc3_node, "usb-phy", i);
+		phy = devm_usb_get_phy_by_node(dev, np, NULL);
+		of_node_put(np);
+		if (PTR_ERR_OR_ZERO(phy) == -EPROBE_DEFER)
+			return -EPROBE_DEFER;
+	}
+
+	count = of_count_phandle_with_args(dev->of_node, "extcon", NULL);
+	for (i = 0; i < count; i++) {
+		edev = extcon_get_edev_by_phandle(dev, i);
+		if (PTR_ERR_OR_ZERO(edev) == -EPROBE_DEFER)
+			return -EPROBE_DEFER;
+	}
+
+	return 0;
+}
+
 static int dwc3_msm_probe(struct platform_device *pdev)
 {
 	struct device_node *node = pdev->dev.of_node, *dwc3_node;
@@ -4877,6 +4908,12 @@ static int dwc3_msm_probe(struct platform_device *pdev)
 	if (!dwc3_node) {
 		dev_err(&pdev->dev, "failed to find dwc3 child\n");
 		ret = -ENODEV;
+		goto err;
+	}
+
+	ret = dwc3_msm_check_deps(&pdev->dev, dwc3_node);
+	if (ret) {
+		of_node_put(dwc3_node);
 		goto err;
 	}
 
@@ -5384,7 +5421,7 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 	}
 
 	if (on) {
-		dev_dbg(mdwc->dev, "%s: turn on host\n", __func__);
+		dev_info(mdwc->dev, "%s: turn on host\n", __func__);
 		dwc3_msm_set_hsphy_flags(mdwc, PHY_HOST_MODE);
 		dbg_event(0xFF, "hs_phy_flag:%x", mdwc->hs_phy->flags);
 		pm_runtime_get_sync(mdwc->dev);
@@ -5488,7 +5525,7 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 		schedule_delayed_work(&mdwc->perf_vote_work,
 				msecs_to_jiffies(1000 * PM_QOS_SAMPLE_SEC));
 	} else {
-		dev_dbg(mdwc->dev, "%s: turn off host\n", __func__);
+		dev_info(mdwc->dev, "%s: turn off host\n", __func__);
 
 		if (!IS_ERR_OR_NULL(mdwc->vbus_reg))
 			ret = regulator_disable(mdwc->vbus_reg);

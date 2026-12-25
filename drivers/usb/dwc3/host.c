@@ -8,6 +8,7 @@
  */
 
 #include <linux/platform_device.h>
+#include <linux/slab.h>
 
 #include "core.h"
 
@@ -69,10 +70,27 @@ int dwc3_host_init(struct dwc3 *dwc)
 	dwc->xhci_resources[1].flags = res->flags;
 	dwc->xhci_resources[1].name = res->name;
 
-	xhci = platform_device_alloc("xhci-hcd", PLATFORM_DEVID_AUTO);
+	/*
+	 * vold only mounts drives below the path in the fstab of the ROM, which
+	 * ends with "xhci-hcd.0.auto". The automatic number is the first free
+	 * one of all the platform devices, so another device can take the 0.
+	 */
+	if (IS_ENABLED(CONFIG_USB_DWC3_XHCI_FIXED_NAME))
+		xhci = platform_device_alloc("xhci-hcd.0.auto",
+					     PLATFORM_DEVID_NONE);
+	else
+		xhci = platform_device_alloc("xhci-hcd", PLATFORM_DEVID_AUTO);
 	if (!xhci) {
 		dev_err(dwc->dev, "couldn't allocate xHCI device\n");
 		return -ENOMEM;
+	}
+	if (IS_ENABLED(CONFIG_USB_DWC3_XHCI_FIXED_NAME)) {
+		/* The name does not match the driver any more */
+		xhci->driver_override = kstrdup("xhci-hcd", GFP_KERNEL);
+		if (!xhci->driver_override) {
+			platform_device_put(xhci);
+			return -ENOMEM;
+		}
 	}
 
 	xhci->dev.parent	= dwc->dev;
