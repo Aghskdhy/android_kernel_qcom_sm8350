@@ -25,6 +25,11 @@ static u32 cached_adbd_sid __read_mostly = 0;
 static u32 cached_init_sid __read_mostly = 0;
 u32 ksu_file_sid __read_mostly = 0;
 
+#ifdef CONFIG_KSU_SUSFS
+/* read by SUSFS (fs/namespace.c, fs/susfs.c): mounts are hidden from everything except the KernelSU domain */
+u32 susfs_ksu_sid __read_mostly = 0;
+#endif
+
 static int transive_to_domain(const char *domain, struct cred *cred, bool clear_exec_sid)
 {
     struct task_security_struct *tsec;
@@ -173,6 +178,10 @@ void cache_sid(void)
         pr_info("Cached su SID: %u\n", cached_su_sid);
     }
 
+#ifdef CONFIG_KSU_SUSFS
+    susfs_ksu_sid = cached_su_sid;
+#endif
+
     err = security_secctx_to_secid(ZYGOTE_CONTEXT, strlen(ZYGOTE_CONTEXT),
                                    &cached_zygote_sid);
     if (err) {
@@ -254,6 +263,13 @@ bool is_ksu_domain(void)
 {
     return is_task_ksu_domain(current_cred());
 }
+
+#ifdef CONFIG_KSU_SUSFS
+bool susfs_is_current_ksu_domain(void)
+{
+    return is_ksu_domain();
+}
+#endif
 
 bool is_zygote(const struct cred *cred)
 {
